@@ -5,8 +5,11 @@ import {
   compactObject,
   findRecipeJsonLd,
   findRecipeJsonLds,
+  httpUrl,
   isRecipeNode,
   isRecord,
+  schemaAuthorOf,
+  schemaUrlOf,
 } from "./schema-json.js";
 
 describe("isRecord", () => {
@@ -135,5 +138,101 @@ describe("compactObject", () => {
   // must survive compaction rather than being treated as "absent".
   it("keeps false and 0", () => {
     expect(compactObject({ flag: false, count: 0 })).toEqual({ flag: false, count: 0 });
+  });
+});
+
+describe("httpUrl", () => {
+  it.each([
+    "https://www.youtube.com/watch?v=tpb8D4q7-g4",
+    "http://example.com",
+    "https://example.com:8443/a/b?c=d#e",
+    "  https://example.com/trimmed  ",
+  ])("accepts %s", (value) => {
+    expect(httpUrl(value)).toBe(value.trim());
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,hi",
+    "ftp://example.com/file",
+    "//example.com/protocol-relative",
+    "/relative/path",
+    "https://",
+    "https://exa mple.com",
+    "https://user:pass@example.com",
+    "",
+  ])("rejects %s", (value) => {
+    expect(httpUrl(value)).toBeUndefined();
+  });
+
+  it("rejects non-strings", () => {
+    expect(httpUrl(42)).toBeUndefined();
+    expect(httpUrl({ url: "https://example.com" })).toBeUndefined();
+  });
+});
+
+describe("schemaUrlOf", () => {
+  it("reads a plain URL", () => {
+    expect(schemaUrlOf("https://example.com")).toBe("https://example.com");
+  });
+
+  it("prefers a VideoObject's url, then contentUrl, embedUrl and @id", () => {
+    expect(
+      schemaUrlOf({
+        "@type": "VideoObject",
+        url: "https://youtube.com/watch?v=1",
+        embedUrl: "https://youtube.com/embed/1",
+      }),
+    ).toBe("https://youtube.com/watch?v=1");
+    expect(schemaUrlOf({ contentUrl: "https://cdn.example/v.mp4", embedUrl: "https://e" })).toBe(
+      "https://cdn.example/v.mp4",
+    );
+    expect(schemaUrlOf({ embedUrl: "https://youtube.com/embed/1" })).toBe(
+      "https://youtube.com/embed/1",
+    );
+    expect(schemaUrlOf({ "@id": "https://example.com/#recipe" })).toBe(
+      "https://example.com/#recipe",
+    );
+  });
+
+  it("takes the first usable entry of an array", () => {
+    expect(schemaUrlOf(["javascript:x", { url: "https://b.example" }])).toBe("https://b.example");
+  });
+
+  it("returns undefined without an http(s) URL", () => {
+    expect(schemaUrlOf({ url: "javascript:alert(1)" })).toBeUndefined();
+    expect(schemaUrlOf(null)).toBeUndefined();
+    expect(schemaUrlOf([])).toBeUndefined();
+  });
+});
+
+describe("schemaAuthorOf", () => {
+  it("reads a Person with a link", () => {
+    expect(
+      schemaAuthorOf({
+        "@type": "Person",
+        name: " Pichekkista Bobby ",
+        url: "https://www.youtube.com/@PICHEKKISTABOBBY",
+      }),
+    ).toEqual({ name: "Pichekkista Bobby", url: "https://www.youtube.com/@PICHEKKISTABOBBY" });
+  });
+
+  it("falls back to sameAs and drops unsafe links", () => {
+    expect(schemaAuthorOf({ name: "A", sameAs: "https://a.example" })).toEqual({
+      name: "A",
+      url: "https://a.example",
+    });
+    expect(schemaAuthorOf({ name: "A", url: "javascript:x" })).toEqual({ name: "A" });
+  });
+
+  it("reads a bare name and the first of several authors", () => {
+    expect(schemaAuthorOf("Ada")).toEqual({ name: "Ada" });
+    expect(schemaAuthorOf([{ name: "First" }, { name: "Second" }])).toEqual({ name: "First" });
+  });
+
+  it("returns undefined without a name", () => {
+    expect(schemaAuthorOf({ url: "https://a.example" })).toBeUndefined();
+    expect(schemaAuthorOf("  ")).toBeUndefined();
+    expect(schemaAuthorOf(undefined)).toBeUndefined();
   });
 });

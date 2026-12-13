@@ -10,7 +10,7 @@ import {
   MEAL_TYPES,
   PANTRY_LOCATIONS,
 } from "./enums.js";
-import { isRecord } from "./schema-json.js";
+import { httpUrl, isRecord, schemaUrlOf } from "./schema-json.js";
 
 // --- auth ---
 
@@ -148,9 +148,24 @@ const stringList = z.unknown().transform((value) => {
     .filter(Boolean);
 });
 
+// The chef/creator, from any JSON-LD author shape. An explicit `{ name: "" }`
+// clears it (the edit form's way of removing a chef); an empty `url` clears the
+// link. URLs that aren't http(s) are dropped rather than stored.
 const authorSchema = z.unknown().transform((value) => {
-  if (!isRecord(value) || typeof value.name !== "string") return undefined;
-  return { name: value.name };
+  const first = Array.isArray(value) ? value[0] : value;
+  if (typeof first === "string") return { name: first.trim(), url: "" };
+  if (!isRecord(first) || typeof first.name !== "string") return undefined;
+  const rawUrl = typeof first.url === "string" ? first.url : first.sameAs;
+  const url = typeof rawUrl === "string" && !rawUrl.trim() ? "" : (httpUrl(rawUrl) ?? "");
+  return { name: first.name.trim(), url };
+});
+
+// A link field that accepts a URL string or any JSON-LD node pointing at one
+// (e.g. a VideoObject). "" or null clears it; values with no http(s) URL are
+// ignored (left unchanged) so a malformed import never fails a whole recipe.
+const linkSchema = z.unknown().transform((value) => {
+  if (value === null || (typeof value === "string" && !value.trim())) return null;
+  return schemaUrlOf(value);
 });
 
 // Accepts the Schema.org Recipe shape the web app produces. All fields optional
@@ -162,6 +177,12 @@ export const recipeInputSchema = z.object({
   // An uploaded cover photo (see POST /api/assets); null detaches it.
   imageAssetId: z.string().uuid().nullish(),
   author: authorSchema.optional(),
+  // Schema.org `video` (a URL or VideoObject), stored as its URL.
+  video: linkSchema.optional(),
+  // The original recipe: Schema.org `isBasedOn`, or a page's own `url` when an
+  // imported JSON-LD document has no isBasedOn.
+  isBasedOn: linkSchema.optional(),
+  url: linkSchema.optional(),
   prepTime: optionalString.optional(),
   cookTime: optionalString.optional(),
   performTime: optionalString.optional(),

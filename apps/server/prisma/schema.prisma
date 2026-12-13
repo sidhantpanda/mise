@@ -218,7 +218,14 @@ model Recipe {
   // imageAsset instead and takes precedence when both are set.
   image              String[]      @default([])
   imageAssetId       String?
+  // The chef/creator (Schema.org author) — not the Mise user who saved it,
+  // which is createdBy.
   authorName         String        @default("")
+  authorUrl          String        @default("")
+  // Public http(s) links: a video of the recipe and the original recipe page
+  // (Schema.org video / isBasedOn).
+  videoUrl           String        @default("")
+  sourceUrl          String        @default("")
   datePublished      String        @default("")
   prepTime           String        @default("")
   cookTime           String        @default("")

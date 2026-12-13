@@ -4,7 +4,16 @@ import type {
   Recipe as PrismaRecipe,
   ShoppingItem as PrismaShoppingItem,
 } from "@prisma/client";
-import { asString, compactObject, isRecord, normalizeRecipeInstructions } from "common";
+import {
+  asString,
+  compactObject,
+  httpUrl,
+  isRecord,
+  normalizeRecipeInstructions,
+  schemaAuthorOf,
+  schemaUrlOf,
+  type RecipeVideo,
+} from "common";
 import { env } from "../env.js";
 import { assetVariantPath, toImageAssetDTO, type AssetWithVariants } from "./assets.js";
 
@@ -19,8 +28,14 @@ type Nutrition = {
   fatContent?: string;
 };
 
-// `createdBy` resolves the author's identity from their user id, so the name is
-// always current and the client can detect "your" recipes by id (not by name).
+// Two different people: `author` is the chef the recipe comes from (Schema.org),
+// present only when one is recorded; `addedBy` is the household member who saved
+// it, resolved from their user id so the name is always current and the client
+// can detect "your" recipes by id (not by name).
+//
+// The chef's link, the video and the source have columns, but recipes saved
+// before those existed only carry them in the stored JSON-LD, so each falls back
+// to it (writes keep the two in step — see applyLinkFields).
 //
 // An uploaded cover (`imageAsset`) wins over stored image URLs: `image` then holds
 // its largest variant as an absolute URL (what Schema.org consumers, exports and
@@ -34,8 +49,15 @@ export function toRecipeDTO(
   const {
     imageAsset: _staleAsset,
     imageAssetId: _staleAssetId,
+    addedBy: _staleAddedBy,
+    author: storedAuthor,
+    video: storedVideo,
+    isBasedOn: storedSource,
     ...schemaJson
   } = isRecord(r.schemaJson) ? r.schemaJson : {};
+  const author = toAuthor(r.authorName, r.authorUrl, storedAuthor);
+  const video = toVideo(r.videoUrl || schemaUrlOf(storedVideo), storedVideo);
+  const isBasedOn = r.sourceUrl || schemaUrlOf(storedSource) || schemaUrlOf(schemaJson.url);
   const imageAsset = r.imageAsset ? toImageAssetDTO(r.imageAsset) : undefined;
   const optionalFields = compactObject({
     performTime: r.performTime || asString(schemaJson.performTime),
@@ -67,11 +89,12 @@ export function toRecipeDTO(
       ? [`${env.WEB_ORIGIN}${assetVariantPath(imageAsset.identifier, "web")}`]
       : r.image,
     ...(imageAsset ? { imageAsset } : {}),
-    author: {
-      "@type": "Person" as const,
-      identifier: r.createdById ?? undefined,
-      name: r.createdBy?.displayName ?? r.authorName,
-    },
+    ...(author ? { author } : {}),
+    ...(r.createdById && r.createdBy
+      ? { addedBy: { identifier: r.createdById, name: r.createdBy.displayName } }
+      : {}),
+    ...(video ? { video } : {}),
+    ...(isBasedOn ? { isBasedOn } : {}),
     datePublished: r.datePublished || asString(schemaJson.datePublished) || "",
     prepTime: r.prepTime || asString(schemaJson.prepTime) || "",
     cookTime: r.cookTime || asString(schemaJson.cookTime) || "",
@@ -83,6 +106,31 @@ export function toRecipeDTO(
     suitableForDiet: r.suitableForDiet,
     recipeIngredient: r.recipeIngredient,
     recipeInstructions: normalizeRecipeInstructions(r.recipeInstructions),
+  };
+}
+
+function toAuthor(name: string, url: string, stored: unknown) {
+  if (!name) return undefined;
+  // An older row's link lives in the stored JSON-LD author, if it's the same chef.
+  const storedAuthor = schemaAuthorOf(stored);
+  const link = url || (storedAuthor?.name === name ? storedAuthor.url : undefined);
+  return { "@type": "Person" as const, name, ...(link ? { url: link } : {}) };
+}
+
+// The details worth keeping from an imported VideoObject, while it still describes
+// the same video as `url`.
+function toVideo(url: string | undefined, stored: unknown): RecipeVideo | undefined {
+  if (!url) return undefined;
+  const same = isRecord(stored) && schemaUrlOf(stored) === url ? stored : {};
+  return {
+    "@type": "VideoObject",
+    url,
+    ...compactObject({
+      name: asString(same.name),
+      duration: asString(same.duration),
+      embedUrl: httpUrl(same.embedUrl),
+      thumbnailUrl: schemaUrlOf(same.thumbnailUrl),
+    }),
   };
 }
 
