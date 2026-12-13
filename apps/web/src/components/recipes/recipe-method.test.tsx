@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import type { RecipeInstruction } from "common";
 import { RecipeMethod } from "./recipe-method";
 
@@ -54,5 +55,42 @@ describe("RecipeMethod", () => {
     ];
     const { container } = render(<RecipeMethod instructions={instructions} />);
     expect(container.querySelector("h3")).not.toBeInTheDocument();
+  });
+});
+
+describe("RecipeMethod video timestamps", () => {
+  const ID = "tpb8D4q7-g4";
+  const instructions: RecipeInstruction[] = [
+    {
+      "@type": "HowToSection",
+      name: "Marinate",
+      itemListElement: [
+        {
+          "@type": "HowToStep",
+          text: "Grind.",
+          url: `https://www.youtube.com/watch?v=${ID}&t=178s`,
+        },
+        { "@type": "HowToStep", text: "No time.", url: `https://www.youtube.com/watch?v=${ID}` },
+        { "@type": "HowToStep", text: "Other video.", url: "https://youtu.be/AAAAAAAAAAA?t=30" },
+        { "@type": "HowToStep", text: "No link." },
+      ],
+    },
+    { "@type": "HowToStep", text: "Rest.", url: `https://youtu.be/${ID}?t=1h2m3s` },
+  ];
+
+  it("shows m:ss only for steps linking into the embedded video, and seeks on click", async () => {
+    const onSeek = vi.fn();
+    render(<RecipeMethod instructions={instructions} video={{ videoId: ID, onSeek }} />);
+
+    const buttons = screen.getAllByRole("button", { name: /Play the video from/ });
+    expect(buttons.map((b) => b.textContent)).toEqual(["2:58", "1:02:03"]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Play the video from 2:58" }));
+    expect(onSeek).toHaveBeenCalledWith(178);
+  });
+
+  it("shows no timestamps without an embedded YouTube video", () => {
+    render(<RecipeMethod instructions={instructions} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });

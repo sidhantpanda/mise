@@ -5,7 +5,8 @@ import { useIsReadOnly } from "@/hooks/read-only";
 import { Button } from "@/components/ui/button";
 import { RecipeMethod } from "@/components/recipes/recipe-method";
 import { RecipeAbout } from "@/components/recipes/recipe-about";
-import { RecipeVideo } from "@/components/recipes/recipe-video";
+import { RecipeVideo, type RecipeVideoHandle } from "@/components/recipes/recipe-video";
+import { recipeYouTubeVideo } from "@/lib/youtube";
 import { formatDuration, type Recipe } from "common";
 import { useMe, useRecipes, recipesQueryOptions } from "@/hooks";
 import { useDeleteRecipe, useAddFromRecipe } from "@/hooks/mutations";
@@ -29,7 +30,7 @@ import {
   RotateCcw,
   Copy,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { PlanMealDialog } from "@/components/plan-meal-dialog";
 import { toast } from "sonner";
 
@@ -72,6 +73,7 @@ function RecipePage() {
   const navigate = useNavigate();
   const [planning, setPlanning] = useState(false);
   const [showJsonLd, setShowJsonLd] = useState(false);
+  const videoRef = useRef<RecipeVideoHandle>(null);
   const baseYield = parseRecipeYield(r?.recipeYield);
   const [previewYield, setPreviewYield] = useState(baseYield.amount);
 
@@ -121,6 +123,7 @@ function RecipePage() {
     toast.success("Recipe JSON downloaded");
   };
 
+  const youtube = recipeYouTubeVideo(r);
   const ingredientScale = previewYield / baseYield.amount;
   const scaledIngredients = r.recipeIngredient.map((ing) =>
     scaleIngredientLine(ing, ingredientScale),
@@ -226,7 +229,7 @@ function RecipePage() {
           </div>
 
           <RecipeAbout recipe={r} currentUserId={currentUserId} />
-          <RecipeVideo recipe={r} />
+          <RecipeVideo ref={videoRef} recipe={r} />
         </div>
 
         {/* Ordered ahead of Method here so it appears above it on mobile; the
@@ -367,7 +370,14 @@ function RecipePage() {
 
         <section className="lg:col-span-3">
           <h2 className="text-display text-2xl mb-4">Method</h2>
-          <RecipeMethod instructions={r.recipeInstructions} />
+          <RecipeMethod
+            instructions={r.recipeInstructions}
+            video={
+              youtube
+                ? { videoId: youtube.id, onSeek: (s) => videoRef.current?.seekTo(s) }
+                : undefined
+            }
+          />
         </section>
       </div>
 

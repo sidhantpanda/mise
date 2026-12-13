@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { normalizeRecipeInstructions } from "./recipe-instructions.js";
+import {
+  appendInstructionStep,
+  mapInstructionSteps,
+  normalizeRecipeInstructions,
+  type RecipeInstruction,
+} from "./recipe-instructions.js";
 
 describe("normalizeRecipeInstructions", () => {
   it("turns a plain string into one HowToStep", () => {
@@ -123,5 +128,98 @@ describe("normalizeRecipeInstructions", () => {
     expect(normalizeRecipeInstructions({ name: "   ", text: "Mix ingredients." })).toEqual([
       { "@type": "HowToStep", text: "Mix ingredients." },
     ]);
+  });
+});
+
+describe("step links", () => {
+  it("keeps a step's http(s) url, such as a video timestamp", () => {
+    expect(
+      normalizeRecipeInstructions([
+        {
+          "@type": "HowToStep",
+          name: "Grind",
+          text: "Grind the cardamom.",
+          url: "https://www.youtube.com/watch?v=tpb8D4q7-g4&t=178s",
+          position: 1,
+        },
+      ]),
+    ).toEqual([
+      {
+        "@type": "HowToStep",
+        name: "Grind",
+        text: "Grind the cardamom.",
+        url: "https://www.youtube.com/watch?v=tpb8D4q7-g4&t=178s",
+      },
+    ]);
+  });
+
+  it("drops a non-http(s) url", () => {
+    expect(normalizeRecipeInstructions({ text: "Stir.", url: "javascript:alert(1)" })).toEqual([
+      { "@type": "HowToStep", text: "Stir." },
+    ]);
+  });
+});
+
+const structured: RecipeInstruction[] = [
+  { "@type": "HowToStep", text: "Intro", url: "https://youtu.be/tpb8D4q7-g4?t=5" },
+  {
+    "@type": "HowToSection",
+    name: "Marinate",
+    itemListElement: [
+      {
+        "@type": "HowToStep",
+        name: "Grind",
+        text: "Grind",
+        url: "https://youtu.be/tpb8D4q7-g4?t=178",
+      },
+      { "@type": "HowToStep", text: "Mix" },
+    ],
+  },
+];
+
+describe("mapInstructionSteps", () => {
+  it("rewrites steps by reading-order index, keeping sections, names and links", () => {
+    const edited = mapInstructionSteps(structured, (step, i) =>
+      i === 1 ? { ...step, text: "Grind finely" } : step,
+    );
+    expect(edited[1]).toEqual({
+      "@type": "HowToSection",
+      name: "Marinate",
+      itemListElement: [
+        {
+          "@type": "HowToStep",
+          name: "Grind",
+          text: "Grind finely",
+          url: "https://youtu.be/tpb8D4q7-g4?t=178",
+        },
+        { "@type": "HowToStep", text: "Mix" },
+      ],
+    });
+    expect(edited[0]).toBe(structured[0]);
+  });
+
+  it("drops steps mapped to null, and sections left empty", () => {
+    expect(mapInstructionSteps(structured, (step, i) => (i === 0 ? null : step))).toEqual([
+      structured[1],
+    ]);
+    expect(mapInstructionSteps(structured, (step, i) => (i === 0 ? step : null))).toEqual([
+      structured[0],
+    ]);
+  });
+});
+
+describe("appendInstructionStep", () => {
+  const step = { "@type": "HowToStep" as const, text: "Serve" };
+
+  it("appends into a trailing section", () => {
+    const appended = appendInstructionStep(structured, step);
+    expect(appended).toHaveLength(2);
+    const section = appended[1] as Extract<RecipeInstruction, { "@type": "HowToSection" }>;
+    expect(section.itemListElement.at(-1)).toEqual(step);
+  });
+
+  it("appends a top-level step otherwise", () => {
+    expect(appendInstructionStep([structured[0]], step)).toEqual([structured[0], step]);
+    expect(appendInstructionStep([], step)).toEqual([step]);
   });
 });

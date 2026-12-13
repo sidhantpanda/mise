@@ -7,7 +7,10 @@ import { Field } from "@/components/field";
 import { WriteGuard } from "@/components/write-guard";
 import { ImagePlus, Link2, Plus, Trash2, Sparkles } from "lucide-react";
 import {
+  appendInstructionStep,
   httpUrl,
+  mapInstructionSteps,
+  normalizeRecipeInstructions,
   schemaAuthorOf,
   schemaUrlOf,
   type ImageAsset,
@@ -61,46 +64,10 @@ const isRecipeNode = (value: unknown) => {
   return type === "Recipe" || (Array.isArray(type) && type.includes("Recipe"));
 };
 
-const optionalName = (value: Record<string, unknown>) =>
-  typeof value.name === "string" && value.name.trim() ? value.name.trim() : undefined;
-
 const isHowToSection = (
   instruction: RecipeInstruction,
 ): instruction is Extract<RecipeInstruction, { "@type": "HowToSection" }> =>
   instruction["@type"] === "HowToSection";
-
-const normalizeInstructionSteps = (
-  value: unknown,
-): Extract<RecipeInstruction, { "@type": "HowToStep" }>[] =>
-  normalizeInstructions(value).flatMap((instruction) =>
-    isHowToSection(instruction) ? instruction.itemListElement : [instruction],
-  );
-
-const normalizeInstructions = (value: unknown): RecipeInstruction[] => {
-  if (typeof value === "string") {
-    const text = value.trim();
-    return text ? [{ "@type": "HowToStep", text }] : [];
-  }
-
-  if (Array.isArray(value)) return value.flatMap(normalizeInstructions);
-  if (!isRecord(value)) return [];
-
-  const directText = asString(value.text).trim();
-  if (directText) {
-    const name = optionalName(value);
-    return [{ "@type": "HowToStep", ...(name ? { name } : {}), text: directText }];
-  }
-
-  const steps = normalizeInstructionSteps(value.itemListElement);
-  if (steps.length === 0) return [];
-
-  const name = optionalName(value);
-  if (value["@type"] === "HowToSection" || name) {
-    return [{ "@type": "HowToSection", ...(name ? { name } : {}), itemListElement: steps }];
-  }
-
-  return steps;
-};
 
 const instructionTexts = (instructions: RecipeInstruction[]) => {
   return instructions.flatMap((instruction) =>
@@ -182,24 +149,36 @@ export function RecipeForm({
   const delIng = (i: number) =>
     setForm((f) => ({ ...f, ingredients: f.ingredients.filter((_, j) => j !== i) || [""] }));
 
+  // Steps edit as a flat list, but an imported recipe's structure — sections,
+  // step names, step links such as video timestamps — is kept in step with it
+  // (by reading-order index) rather than thrown away on the first keystroke.
   const setStep = (i: number, v: string) =>
     setForm((f) => ({
       ...f,
-      structuredInstructions: null,
+      structuredInstructions:
+        f.structuredInstructions &&
+        mapInstructionSteps(f.structuredInstructions, (step, j) =>
+          i === j ? { ...step, text: v } : step,
+        ),
       instructions: f.instructions.map((x, j) => (i === j ? v : x)),
     }));
   const addStep = () =>
     setForm((f) => ({
       ...f,
-      structuredInstructions: null,
+      structuredInstructions:
+        f.structuredInstructions &&
+        appendInstructionStep(f.structuredInstructions, { "@type": "HowToStep", text: "" }),
       instructions: [...f.instructions, ""],
     }));
   const delStep = (i: number) =>
     setForm((f) => {
       const instructions = f.instructions.filter((_, j) => j !== i);
+      const structured =
+        f.structuredInstructions &&
+        mapInstructionSteps(f.structuredInstructions, (step, j) => (i === j ? null : step));
       return {
         ...f,
-        structuredInstructions: null,
+        structuredInstructions: structured?.length ? structured : null,
         instructions: instructions.length ? instructions : [""],
       };
     });
@@ -216,7 +195,7 @@ export function RecipeForm({
       const r = isRecord(graphRecipe) ? graphRecipe : data;
       const image = Array.isArray(r.image) ? r.image[0] : r.image;
       const ingredients = asStringArray(r.recipeIngredient);
-      const structuredInstructions = normalizeInstructions(r.recipeInstructions);
+      const structuredInstructions = normalizeRecipeInstructions(r.recipeInstructions);
       const steps = instructionTexts(structuredInstructions);
 
       const importedImage = asString(image);
@@ -284,9 +263,12 @@ export function RecipeForm({
       .split(",")
       .map((k) => k.trim())
       .filter(Boolean);
-    const recipeInstructions =
-      form.structuredInstructions ??
-      instructions.map((text) => ({ "@type": "HowToStep" as const, text }));
+    // Blank steps (added but never filled in) are dropped either way.
+    const recipeInstructions = form.structuredInstructions
+      ? mapInstructionSteps(form.structuredInstructions, (step) =>
+          step.text.trim() ? { ...step, text: step.text.trim() } : null,
+        )
+      : instructions.map((text) => ({ "@type": "HowToStep" as const, text }));
 
     const payload = {
       name: form.name.trim(),
