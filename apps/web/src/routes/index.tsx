@@ -3,6 +3,7 @@ import { AppShell } from "@/components/AppShell";
 import { formatDuration } from "common";
 import { useMe, useMeals, useRecipes, usePantry, useShopping } from "@/hooks";
 import { Clock, AlertTriangle, ArrowUpRight, Sparkles } from "lucide-react";
+import { recipeImageProps } from "@/lib/recipe-image";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -99,7 +100,7 @@ function Dashboard() {
                     className="py-4 first:pt-0 last:pb-0 flex gap-3 sm:gap-4 items-center"
                   >
                     <img
-                      src={r.image[0]}
+                      {...recipeImageProps(r, "64px")}
                       alt={r.name}
                       className="size-14 sm:size-16 rounded-lg object-cover"
                     />
@@ -158,7 +159,11 @@ function Dashboard() {
                   params={{ id: r.identifier }}
                   className="group flex min-w-0 gap-3 p-3 rounded-xl hover:bg-secondary/60 transition"
                 >
-                  <img src={r.image[0]} alt={r.name} className="size-14 rounded-lg object-cover" />
+                  <img
+                    {...recipeImageProps(r, "56px")}
+                    alt={r.name}
+                    className="size-14 rounded-lg object-cover"
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
                       {new Date(m.date).toLocaleDateString(undefined, { weekday: "short" })} ·{" "}

@@ -7,7 +7,7 @@ import { startTestInfra } from "./apps/server/test/helpers/containers.ts";
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.join(repoRoot, "apps/server");
 
-// Boots Postgres + Meilisearch (reusing the same Testcontainers harness as the
+// Boots Postgres + Meilisearch + Garage (reusing the same Testcontainers harness as the
 // integration Vitest project) at config-evaluation time, so the container URLs
 // are plain values by the time `webServer.env` below is built — no globalSetup
 // vs. webServer startup-order question to get wrong (see
@@ -52,6 +52,12 @@ export default defineConfig({
       DATABASE_URL: infra.databaseUrl,
       MEILI_URL: infra.meiliUrl,
       MEILI_MASTER_KEY: infra.meiliMasterKey,
+      S3_ENDPOINT: infra.storage.endpoint,
+      S3_REGION: infra.storage.region,
+      S3_BUCKET: infra.storage.bucket,
+      S3_ACCESS_KEY_ID: infra.storage.accessKeyId,
+      S3_SECRET_ACCESS_KEY: infra.storage.secretAccessKey,
+      S3_FORCE_PATH_STYLE: "true",
       JWT_SECRET: "e2e-test-secret-do-not-use-in-prod",
       AUTO_MIGRATE: "false",
     },

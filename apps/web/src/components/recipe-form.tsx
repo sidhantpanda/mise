@@ -5,15 +5,20 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/field";
 import { WriteGuard } from "@/components/write-guard";
-import { Plus, Trash2, Sparkles } from "lucide-react";
-import type { Recipe, RecipeInstruction } from "common";
+import { ImagePlus, Link2, Plus, Trash2, Sparkles } from "lucide-react";
+import type { ImageAsset, Recipe, RecipeInstruction } from "common";
+import { ImageUpload } from "@/components/image-upload";
 import { useCreateRecipe, useUpdateRecipe } from "@/hooks/mutations";
 import { toast } from "sonner";
 
 const blank = () => ({
   name: "",
   description: "",
+  // The cover is either an uploaded photo or a linked URL; both are kept while
+  // editing so toggling doesn't lose either, and `imageSource` decides on save.
   image: "",
+  imageAsset: null as ImageAsset | null,
+  imageSource: "upload" as "upload" | "url",
   prepTime: "15",
   cookTime: "30",
   yield: "4 servings",
@@ -111,7 +116,9 @@ const formFromRecipe = (recipe: Recipe | undefined): RecipeFormState =>
     ? {
         name: recipe.name,
         description: recipe.description,
-        image: recipe.image[0] || "",
+        image: recipe.imageAsset ? "" : recipe.image[0] || "",
+        imageAsset: recipe.imageAsset ?? null,
+        imageSource: !recipe.imageAsset && recipe.image[0] ? "url" : "upload",
         prepTime: isoToMinutes(recipe.prepTime),
         cookTime: isoToMinutes(recipe.cookTime),
         yield: recipe.recipeYield,
@@ -196,10 +203,15 @@ export function RecipeForm({
       const structuredInstructions = normalizeInstructions(r.recipeInstructions);
       const steps = instructionTexts(structuredInstructions);
 
-      setForm({
+      const importedImage = asString(image);
+      setForm((f) => ({
         name: asString(r.name),
         description: asString(r.description),
-        image: asString(image),
+        // A linked image in the JSON-LD takes over; otherwise keep any photo
+        // already uploaded in this form.
+        image: importedImage,
+        imageAsset: f.imageAsset,
+        imageSource: importedImage ? "url" : f.imageSource,
         prepTime: isoToMinutes(asString(r.prepTime, "PT0M")),
         cookTime: isoToMinutes(asString(r.cookTime, "PT0M")),
         yield: asString(r.recipeYield, "4 servings"),
@@ -212,7 +224,7 @@ export function RecipeForm({
         instructions: steps.length ? steps : [""],
         structuredInstructions: structuredInstructions.length ? structuredInstructions : null,
         schemaJson: r,
-      });
+      }));
       toast.success("Imported Schema.org Recipe from clipboard");
     } catch {
       toast.error("Couldn't read JSON-LD from clipboard");
@@ -233,7 +245,9 @@ export function RecipeForm({
     // Leave empty rather than writing a stock placeholder into the record —
     // display surfaces (listing, detail page) fill in a deterministic
     // placeholder from the name when there's no real image.
-    const image = form.image ? [form.image] : [];
+    const useUpload = form.imageSource === "upload";
+    const imageAssetId = useUpload ? (form.imageAsset?.identifier ?? null) : null;
+    const image = !useUpload && form.image.trim() ? [form.image.trim()] : [];
     const keywords = form.keywords
       .split(",")
       .map((k) => k.trim())
@@ -246,6 +260,7 @@ export function RecipeForm({
       name: form.name.trim(),
       description: form.description.trim(),
       image,
+      imageAssetId,
       // Author is derived on the server from the creator's user id — not sent.
       prepTime: prep,
       cookTime: cook,
@@ -328,13 +343,47 @@ export function RecipeForm({
           />
         </Field>
 
-        <Field label="Cover image URL">
-          <Input
-            value={form.image}
-            onChange={(e) => update("image", e.target.value)}
-            placeholder="https://…"
-          />
-        </Field>
+        <div className="space-y-1.5">
+          {form.imageSource === "upload" ? (
+            <>
+              <Label className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                Cover photo
+              </Label>
+              <ImageUpload
+                label="Cover photo"
+                value={form.imageAsset}
+                onChange={(asset) => update("imageAsset", asset)}
+                sizes="(min-width: 1024px) 40vw, 100vw"
+                className="max-w-xl"
+              />
+            </>
+          ) : (
+            <Field label="Cover image URL">
+              <Input
+                value={form.image}
+                onChange={(e) => update("image", e.target.value)}
+                placeholder="https://…"
+                inputMode="url"
+              />
+            </Field>
+          )}
+          <Button
+            type="button"
+            variant="link"
+            onClick={() => update("imageSource", form.imageSource === "upload" ? "url" : "upload")}
+            className="h-auto gap-1.5 p-0 text-xs font-normal text-muted-foreground"
+          >
+            {form.imageSource === "upload" ? (
+              <>
+                <Link2 className="size-3.5" /> Use an image URL instead
+              </>
+            ) : (
+              <>
+                <ImagePlus className="size-3.5" /> Upload a photo instead
+              </>
+            )}
+          </Button>
+        </div>
 
         <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-4 gap-3">
           <Field label="Prep (min)">
@@ -480,6 +529,7 @@ function RepeatList({
               variant="ghost"
               size="icon"
               onClick={() => onRemove(i)}
+              aria-label={`Remove ${label.toLowerCase()} ${i + 1}`}
               className="mt-1 size-9 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
             >
               <Trash2 className="size-4" />

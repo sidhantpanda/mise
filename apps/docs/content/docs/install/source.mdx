@@ -25,6 +25,24 @@ pnpm install
 
 `pnpm install` also generates the Prisma client.
 
+## Configure photo storage
+
+The development Garage reads its credentials from `.env`, with no built-in defaults.
+Generate them once from the repository root:
+
+```bash
+cat >> .env <<EOF
+GARAGE_PORT=3900
+GARAGE_RPC_SECRET=$(openssl rand -hex 32)
+S3_ENDPOINT=http://localhost:3900
+S3_REGION=garage
+S3_BUCKET=mise
+S3_ACCESS_KEY_ID=GK$(openssl rand -hex 12)
+S3_SECRET_ACCESS_KEY=$(openssl rand -hex 32)
+S3_FORCE_PATH_STYLE=true
+EOF
+```
+
 ## Start the development services
 
 In the first terminal:
@@ -33,7 +51,7 @@ In the first terminal:
 pnpm dev:db
 ```
 
-This starts PostgreSQL, Adminer, and Meilisearch using `compose.dev.yml`.
+This starts PostgreSQL, Adminer, Meilisearch, and Garage using `compose.dev.yml`.
 
 In a second terminal:
 

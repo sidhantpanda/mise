@@ -13,6 +13,7 @@ import type {
 } from "./enums.js";
 import type { RecipeInstruction } from "./recipe-instructions.js";
 import type { ISODuration } from "./duration.js";
+import type { ImageAsset } from "./assets.js";
 
 /** Schema.org Recipe — https://schema.org/Recipe */
 export interface Recipe {
@@ -22,7 +23,13 @@ export interface Recipe {
   identifier: string;
   name: string;
   description: string;
+  /**
+   * Absolute image URLs. When the recipe has an uploaded photo, its first entry
+   * is that photo's largest variant — prefer `imageAsset` for responsive display.
+   */
   image: string[];
+  /** The uploaded cover photo, when there is one. */
+  imageAsset?: ImageAsset;
   author: { "@type": "Person" | "Organization"; name: string; identifier?: string };
   datePublished: string; // ISO 8601
   prepTime: ISODuration;

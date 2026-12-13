@@ -1,18 +1,19 @@
 import { execFileSync } from "node:child_process";
 import type { TestProject } from "vitest/node";
 import { serverRoot } from "../../src/paths.js";
-import { startTestInfra } from "./containers.js";
+import { startTestInfra, type TestStorage } from "./containers.js";
 
 declare module "vitest" {
   export interface ProvidedContext {
     testDatabaseUrl: string;
     testMeiliUrl: string;
     testMeiliMasterKey: string;
+    testStorage: TestStorage;
   }
 }
 
 // Runs once per `vitest run`, before any worker starts. Boots the throwaway
-// Postgres + Meilisearch, pushes the Prisma schema into the fresh database, and
+// Postgres + Meilisearch + Garage, pushes the Prisma schema into the fresh database, and
 // hands the connection info to every worker via `provide`/`inject` — the
 // officially-supported cross-process channel, so this doesn't depend on whether a
 // given Vitest pool inherits process.env from this process.
@@ -28,6 +29,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
   project.provide("testDatabaseUrl", infra.databaseUrl);
   project.provide("testMeiliUrl", infra.meiliUrl);
   project.provide("testMeiliMasterKey", infra.meiliMasterKey);
+  project.provide("testStorage", infra.storage);
 
   // Push the schema once, against the container only. DATABASE_URL is passed
   // explicitly to this child process's env rather than mutated on

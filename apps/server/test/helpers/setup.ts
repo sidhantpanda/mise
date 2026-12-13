@@ -18,6 +18,7 @@ import { beforeEach, inject } from "vitest";
 const databaseUrl = inject("testDatabaseUrl");
 const meiliUrl = inject("testMeiliUrl");
 const meiliMasterKey = inject("testMeiliMasterKey");
+const storage = inject("testStorage");
 
 function assertSafeToTruncate(): void {
   if (!databaseUrl) {
@@ -72,6 +73,13 @@ process.env.AUTO_MIGRATE = "false";
 process.env.DATABASE_URL = databaseUrl;
 process.env.MEILI_URL = meiliUrl;
 process.env.MEILI_MASTER_KEY = meiliMasterKey;
+// The throwaway Garage from globalSetup, with credentials generated for this run.
+process.env.S3_ENDPOINT = storage.endpoint;
+process.env.S3_REGION = storage.region;
+process.env.S3_BUCKET = storage.bucket;
+process.env.S3_ACCESS_KEY_ID = storage.accessKeyId;
+process.env.S3_SECRET_ACCESS_KEY = storage.secretAccessKey;
+process.env.S3_FORCE_PATH_STYLE = "true";
 // publicLibrary.test.ts stubs global fetch instead, but give every other test a
 // harmless, clearly-fake default so nothing accidentally reaches GitHub.
 process.env.PUBLIC_LIBRARY_URL = "https://example.invalid/mise-public-library/list.json";
@@ -92,6 +100,8 @@ const TABLES = [
   "OAuthAuthorizationCode",
   "OAuthRefreshToken",
   "Recipe",
+  "Asset",
+  "AssetVariant",
   "PlannedMeal",
   "ShoppingItem",
   "PantryItem",

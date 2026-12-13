@@ -5,6 +5,8 @@ import type {
   ShoppingItem as PrismaShoppingItem,
 } from "@prisma/client";
 import { asString, compactObject, isRecord, normalizeRecipeInstructions } from "common";
+import { env } from "../env.js";
+import { assetVariantPath, toImageAssetDTO, type AssetWithVariants } from "./assets.js";
 
 // These output shapes mirror the types in packages/common/src/models.ts exactly
 // so the frontend can consume API responses without remapping.
@@ -19,8 +21,22 @@ type Nutrition = {
 
 // `createdBy` resolves the author's identity from their user id, so the name is
 // always current and the client can detect "your" recipes by id (not by name).
-export function toRecipeDTO(r: PrismaRecipe & { createdBy?: { displayName: string } | null }) {
-  const schemaJson = isRecord(r.schemaJson) ? r.schemaJson : {};
+//
+// An uploaded cover (`imageAsset`) wins over stored image URLs: `image` then holds
+// its largest variant as an absolute URL (what Schema.org consumers, exports and
+// og:image need), while `imageAsset` carries every variant for responsive display.
+export function toRecipeDTO(
+  r: PrismaRecipe & {
+    createdBy?: { displayName: string } | null;
+    imageAsset?: AssetWithVariants | null;
+  },
+) {
+  const {
+    imageAsset: _staleAsset,
+    imageAssetId: _staleAssetId,
+    ...schemaJson
+  } = isRecord(r.schemaJson) ? r.schemaJson : {};
+  const imageAsset = r.imageAsset ? toImageAssetDTO(r.imageAsset) : undefined;
   const optionalFields = compactObject({
     performTime: r.performTime || asString(schemaJson.performTime),
     cookingMethod: r.cookingMethod || asString(schemaJson.cookingMethod),
@@ -47,7 +63,10 @@ export function toRecipeDTO(r: PrismaRecipe & { createdBy?: { displayName: strin
     identifier: r.id,
     name: r.name || asString(schemaJson.name) || "",
     description: r.description || asString(schemaJson.description) || "",
-    image: r.image,
+    image: imageAsset
+      ? [`${env.WEB_ORIGIN}${assetVariantPath(imageAsset.identifier, "web")}`]
+      : r.image,
+    ...(imageAsset ? { imageAsset } : {}),
     author: {
       "@type": "Person" as const,
       identifier: r.createdById ?? undefined,

@@ -9,13 +9,16 @@ import { prisma } from "../prisma.js";
 import { AppError } from "./AppError.js";
 import { toRecipeDTO } from "./mappers.js";
 import { indexRecipe } from "./recipeSearch.js";
+import { assertImageAssetInHousehold, assetInclude } from "./assets.js";
 import { findRecipeJsonLd } from "common";
 
 type RecipeInput = ParsedRecipeInput;
 
-// Resolve the author's current display name from their user id for every recipe.
-export const withAuthor = {
+// Loaded with every recipe: the author's current display name (resolved from
+// their user id) and the uploaded cover image with its variants.
+export const recipeInclude = {
   createdBy: { select: { displayName: true } },
+  imageAsset: { include: assetInclude },
 } satisfies Prisma.RecipeInclude;
 
 // Normalize an arbitrary request body into the shape recipeInputSchema expects.
@@ -36,7 +39,14 @@ function definedEntries(value: Record<string, unknown>) {
 
 function schemaJsonFor(input: RecipeInput) {
   if (input.schemaJson === undefined) return undefined;
-  const base = isRecord(input.schemaJson) ? input.schemaJson : {};
+  // The web form round-trips the whole Recipe DTO as schemaJson; drop the
+  // API-only asset fields so a stale copy is never persisted (the real link is
+  // the imageAssetId column).
+  const {
+    imageAsset: _imageAsset,
+    imageAssetId: _imageAssetId,
+    ...base
+  } = isRecord(input.schemaJson) ? input.schemaJson : {};
   return definedEntries({
     ...base,
     "@context": base["@context"] ?? "https://schema.org",
@@ -74,6 +84,7 @@ export function toColumns(input: RecipeInput): Prisma.RecipeUncheckedUpdateInput
   if (input.name !== undefined) data.name = input.name;
   if (input.description !== undefined) data.description = input.description;
   if (input.image !== undefined) data.image = input.image;
+  if (input.imageAssetId !== undefined) data.imageAssetId = input.imageAssetId;
   if (input.author?.name !== undefined) data.authorName = input.author.name;
   if (input.prepTime !== undefined) data.prepTime = input.prepTime;
   if (input.cookTime !== undefined) data.cookTime = input.cookTime;
@@ -117,6 +128,7 @@ export async function createRecipe(params: {
 }) {
   const input = recipeInputSchema.parse(recipeBody(params.body));
   if (!input.name) throw new AppError(400, "Recipe name is required");
+  if (input.imageAssetId) await assertImageAssetInHousehold(input.imageAssetId, params.householdId);
   const recipe = await prisma.recipe.create({
     data: {
       ...(toColumns(input) as Prisma.RecipeUncheckedCreateInput),
@@ -125,7 +137,7 @@ export async function createRecipe(params: {
       datePublished: new Date().toISOString().slice(0, 10),
       name: input.name,
     },
-    include: withAuthor,
+    include: recipeInclude,
   });
   await indexRecipe(recipe);
   return toRecipeDTO(recipe);

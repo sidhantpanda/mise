@@ -1,4 +1,5 @@
 export * from "./access-tokens";
+export * from "./assets";
 export * from "./auth";
 export * from "./household";
 export * from "./meals";

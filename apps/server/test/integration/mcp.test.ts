@@ -26,10 +26,10 @@ async function listTools(token: string) {
 }
 
 describe("tools/list", () => {
-  it("returns all 17 tools", async () => {
+  it("returns all 18 tools", async () => {
     const { token } = await bearer({ scopes: ["read", "write"] });
     const parsed = await listTools(token);
-    expect(parsed.result?.tools).toHaveLength(17);
+    expect(parsed.result?.tools).toHaveLength(18);
   });
 });
 

@@ -15,6 +15,8 @@ Express API :3000 ─────► React SSR server :4000
    │
    ├────────► Meilisearch
    │
+   ├────────► S3-compatible storage (Garage by default)
+   │
    └────────► MCP + OAuth endpoints
 ```
 
@@ -36,6 +38,11 @@ server. This keeps cookies and browser API calls same-origin.
 ## Data ownership
 
 PostgreSQL is authoritative. Meilisearch is a derived, eventually consistent index.
+Uploaded files are `Asset` rows owned by a household, with their bytes in object
+storage: the private original plus WebP variants at standard widths. A model that
+uses an image references an asset by foreign key (recipes use `imageAssetId`).
+Assets nothing references are deleted: right away when they are detached, or after a
+day for uploads that were never attached.
 Recipes use Schema.org shapes across server and frontend boundaries, reducing mapping
 between import, API, UI, and export representations.
 

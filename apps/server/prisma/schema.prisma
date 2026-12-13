@@ -37,6 +37,10 @@ enum PantryLocation {
   Freezer
 }
 
+enum AssetKind {
+  Image
+}
+
 enum InvitationStatus {
   Pending
   Accepted
@@ -44,45 +48,47 @@ enum InvitationStatus {
 }
 
 model User {
-  id                String            @id @default(uuid())
-  email             String            @unique
-  displayName       String
-  passwordHash      String
-  avatarColor       String?
+  id                 String                   @id @default(uuid())
+  email              String                   @unique
+  displayName        String
+  passwordHash       String
+  avatarColor        String?
   // A read-only account: every mutating request is rejected, whichever
   // household it is acting in. Account-level too — no token creation, no new
   // households, no invites — so publishing its credentials stays safe.
-  isReadOnly        Boolean           @default(false)
-  activeHouseholdId String?
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
-  memberships       HouseholdMember[]
-  createdHouseholds Household[]              @relation("HouseholdCreatedBy")
-  createdRecipes    Recipe[]                 @relation("RecipeCreatedBy")
-  accessTokens      AccessToken[]
-  oauthCodes        OAuthAuthorizationCode[]
+  isReadOnly         Boolean                  @default(false)
+  activeHouseholdId  String?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  memberships        HouseholdMember[]
+  createdHouseholds  Household[]              @relation("HouseholdCreatedBy")
+  createdRecipes     Recipe[]                 @relation("RecipeCreatedBy")
+  createdAssets      Asset[]                  @relation("AssetCreatedBy")
+  accessTokens       AccessToken[]
+  oauthCodes         OAuthAuthorizationCode[]
   oauthRefreshTokens OAuthRefreshToken[]
-  activeHousehold   Household?               @relation("ActiveHousehold", fields: [activeHouseholdId], references: [id], onDelete: SetNull)
+  activeHousehold    Household?               @relation("ActiveHousehold", fields: [activeHouseholdId], references: [id], onDelete: SetNull)
 }
 
 model Household {
-  id             String            @id @default(uuid())
-  name           String
-  type           HouseholdType     @default(Household)
-  createdById    String
-  createdBy      User              @relation("HouseholdCreatedBy", fields: [createdById], references: [id])
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
-  members        HouseholdMember[]
-  invitations    Invitation[]
-  recipes        Recipe[]
-  meals          PlannedMeal[]
-  shopping       ShoppingItem[]
-  pantry         PantryItem[]
-  accessTokens   AccessToken[]
-  oauthCodes     OAuthAuthorizationCode[]
+  id                 String                   @id @default(uuid())
+  name               String
+  type               HouseholdType            @default(Household)
+  createdById        String
+  createdBy          User                     @relation("HouseholdCreatedBy", fields: [createdById], references: [id])
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  members            HouseholdMember[]
+  invitations        Invitation[]
+  recipes            Recipe[]
+  assets             Asset[]
+  meals              PlannedMeal[]
+  shopping           ShoppingItem[]
+  pantry             PantryItem[]
+  accessTokens       AccessToken[]
+  oauthCodes         OAuthAuthorizationCode[]
   oauthRefreshTokens OAuthRefreshToken[]
-  activeForUsers User[]            @relation("ActiveHousehold")
+  activeForUsers     User[]                   @relation("ActiveHousehold")
 }
 
 // A bearer credential for the API and the MCP endpoint. Created two ways: by the
@@ -208,7 +214,10 @@ model Recipe {
   householdId        String
   name               String
   description        String        @default("")
+  // External image URLs (Schema.org `image`). An uploaded photo lives in
+  // imageAsset instead and takes precedence when both are set.
   image              String[]      @default([])
+  imageAssetId       String?
   authorName         String        @default("")
   datePublished      String        @default("")
   prepTime           String        @default("")
@@ -236,10 +245,63 @@ model Recipe {
   updatedAt          DateTime      @updatedAt
   household          Household     @relation(fields: [householdId], references: [id], onDelete: Cascade)
   createdBy          User?         @relation("RecipeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  imageAsset         Asset?        @relation("RecipeImage", fields: [imageAssetId], references: [id], onDelete: SetNull)
   meals              PlannedMeal[]
 
   @@index([householdId])
   @@index([createdById])
+  @@index([imageAssetId])
+}
+
+// An uploaded file, owned by a household and stored in S3-compatible object
+// storage (see src/lib/storage.ts). Assets are standalone so any model can point
+// at one: a model that uses assets adds an optional FK here (onDelete: SetNull) and
+// registers it in ASSET_REFERENCES (src/lib/assets.ts), which is what keeps an
+// in-use asset from being garbage-collected.
+//
+// For images, the untouched upload is kept privately at `originalKey` (it may carry
+// EXIF/GPS metadata, so it is never served) to allow re-generating variants later;
+// what clients see are the resized, metadata-stripped AssetVariants.
+model Asset {
+  id            String         @id @default(uuid())
+  householdId   String
+  createdById   String?
+  kind          AssetKind      @default(Image)
+  originalKey   String
+  originalName  String         @default("")
+  mimeType      String
+  byteSize      Int
+  width         Int
+  height        Int
+  // Average colour as #rrggbb, painted behind the image while it loads.
+  dominantColor String?
+  alt           String         @default("")
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  household     Household      @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  createdBy     User?          @relation("AssetCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  variants      AssetVariant[]
+  recipes       Recipe[]       @relation("RecipeImage")
+
+  @@index([householdId])
+  @@index([createdAt])
+}
+
+// One rendition of an image asset at a standard width (see IMAGE_VARIANTS in the
+// common package). Variants whose target width exceeds the original are not
+// upscaled — they share the object of the largest real size, so several rows can
+// point at the same `key`.
+model AssetVariant {
+  assetId  String
+  name     String
+  key      String
+  mimeType String
+  width    Int
+  height   Int
+  byteSize Int
+  asset    Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@id([assetId, name])
 }
 
 model PlannedMeal {

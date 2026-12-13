@@ -41,21 +41,43 @@ with your data stored in an open format you can take anywhere.
 
 ## Quick start (Docker Compose)
 
-One variable is all you need — everything else has working defaults:
+Generate a `.env` with fresh secrets, then start the stack:
 
 ```bash
 mkdir mise && cd mise
 curl -fsSLO https://raw.githubusercontent.com/sidhantpanda/mise/main/compose.yml
-echo "JWT_SECRET=$(openssl rand -hex 32)" > .env
+cat > .env <<EOF
+JWT_SECRET=$(openssl rand -hex 32)
+
+# Photo uploads, stored in the bundled Garage (S3-compatible) container
+COMPOSE_PROFILES=garage
+GARAGE_RPC_SECRET=$(openssl rand -hex 32)
+S3_ENDPOINT=http://garage:3900
+S3_REGION=garage
+S3_BUCKET=mise
+S3_ACCESS_KEY_ID=GK$(openssl rand -hex 12)
+S3_SECRET_ACCESS_KEY=$(openssl rand -hex 32)
+S3_FORCE_PATH_STYLE=true
+EOF
 docker compose up -d
 ```
 
+Only `JWT_SECRET` is strictly required. The rest enables recipe photo uploads; leave
+it out and recipes can still use image URLs. Keep the generated `.env`: Garage creates
+its bucket and access key from those values on first boot.
+
 Open **http://localhost:3000**, create your account, and you're cooking.
 
-The stack is three containers: the Mise app (API + web on one port), Postgres,
-and Meilisearch. Postgres and Meilisearch are **not** published to the host —
-they're only reachable inside the compose network, which is why you don't need
-to configure credentials for them.
+The stack is the Mise app (API + web on one port), Postgres, Meilisearch, and
+Garage for uploaded photos. None of the supporting services are published to the
+host. They're only reachable inside the compose network.
+
+### Using your own S3 instead of Garage
+
+Photo storage speaks plain S3, so AWS S3, Cloudflare R2, MinIO, or any compatible
+store works. Drop `COMPOSE_PROFILES` and `GARAGE_RPC_SECRET` from `.env` (Garage then
+doesn't start) and point the `S3_*` variables at your bucket. The bucket can stay
+private, because Mise serves images itself. See [.env.example](.env.example).
 
 ### Serving on your own domain
 
@@ -96,8 +118,8 @@ The compose file pulls the latest image on every start:
 docker compose up -d
 ```
 
-Your data lives in named Docker volumes (`postgres-data`, `meili-data`) and
-survives updates and `docker compose down`. Only `docker compose down -v`
+Your data lives in named Docker volumes (`postgres-data`, `meili-data`,
+`garage-data`) and survives updates and `docker compose down`. Only `docker compose down -v`
 deletes it.
 
 ## Releases and changelog
@@ -132,7 +154,7 @@ commit; the changelog update is a subsequent commit on the default branch.
 
 ## Configuration
 
-Everything is optional except `JWT_SECRET`. Set values in the `.env` file next
+Everything is optional except `JWT_SECRET`. Photo uploads need the `S3_*` settings. Set values in the `.env` file next
 to `compose.yml` (see [.env.example](.env.example) for the full annotated list).
 
 | Variable                                              | Default                    | Purpose                                                                                                                          |
@@ -142,6 +164,10 @@ to `compose.yml` (see [.env.example](.env.example) for the full annotated list).
 | `APP_PORT`                                            | `3000`                     | Host port the app is published on                                                                                                |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `mise`                     | Database credentials (internal to the compose network)                                                                           |
 | `MEILI_MASTER_KEY`                                    | a built-in default         | Meilisearch key (internal to the compose network)                                                                                |
+| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET`             | — (uploads off when unset) | S3-compatible storage for uploaded photos. `http://garage:3900` / `garage` for the bundled Garage; omit the endpoint for AWS |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`           | —                          | Storage credentials. Omit for AWS to use the SDK's default chain (instance role, profile)                                        |
+| `S3_FORCE_PATH_STYLE`                                 | `false`                    | `true` for Garage and MinIO                                                                                                      |
+| `COMPOSE_PROFILES` / `GARAGE_RPC_SECRET`              | —                          | `garage` runs the bundled Garage container; its RPC secret (`openssl rand -hex 32`)                                              |
 | `COOKIE_SECURE`                                       | inferred from `WEB_ORIGIN` | Force the cookie `Secure` flag on/off, e.g. HTTPS at the proxy with an `http://` `WEB_ORIGIN`                                    |
 | `PUBLIC_LIBRARY_URL`                                  | official Mise library      | Point recipe importing at your own `list.json` catalog                                                                           |
 
@@ -159,11 +185,25 @@ and syncs its own schema on boot (disable with `AUTO_MIGRATE=false`).
 
 ### Setup
 
-No `.env` needed — dev defaults are built in:
+The dev Garage (photo storage) reads its credentials from `.env`, with no built-in
+defaults. Generate them once:
+
+```bash
+cat >> .env <<EOF
+GARAGE_PORT=3900
+GARAGE_RPC_SECRET=$(openssl rand -hex 32)
+S3_ENDPOINT=http://localhost:3900
+S3_REGION=garage
+S3_BUCKET=mise
+S3_ACCESS_KEY_ID=GK$(openssl rand -hex 12)
+S3_SECRET_ACCESS_KEY=$(openssl rand -hex 32)
+S3_FORCE_PATH_STYLE=true
+EOF
+```
 
 ```bash
 pnpm install     # installs deps + generates the Prisma client
-pnpm dev:db      # terminal 1 — Postgres, Adminer, Meilisearch
+pnpm dev:db      # terminal 1 — Postgres, Adminer, Meilisearch, Garage
 pnpm dev         # terminal 2 — API (:3000) + web with HMR
 ```
 

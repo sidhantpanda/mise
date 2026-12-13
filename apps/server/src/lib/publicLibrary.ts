@@ -119,6 +119,7 @@ const RECIPE_ROW_DEFAULTS = {
   ratingValue: null,
   ratingCount: null,
   createdById: null,
+  imageAssetId: null,
 } satisfies Partial<PrismaRecipe> & Record<string, unknown>;
 
 // Fetch a public recipe and normalize it into the same Recipe DTO the app renders

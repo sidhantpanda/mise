@@ -7,7 +7,7 @@ import { findRecipeJsonLds, recipeInputSchema } from "common";
 import { prisma } from "../prisma.js";
 import { AppError } from "../lib/AppError.js";
 import { toRecipeDTO } from "../lib/mappers.js";
-import { createRecipe, recipeBody, toColumns, withAuthor } from "../lib/recipes.js";
+import { createRecipe, recipeBody, toColumns, recipeInclude } from "../lib/recipes.js";
 import {
   indexRecipe,
   isSearchEnabled,
@@ -15,6 +15,7 @@ import {
   searchRecipes,
 } from "../lib/recipeSearch.js";
 import { requireWriteAuth } from "../middleware/auth.js";
+import { assertImageAssetInHousehold, isUploadedAssetUrl, releaseAssets } from "../lib/assets.js";
 import { routeParam } from "../lib/request.js";
 
 export const recipesRouter = Router();
@@ -66,7 +67,7 @@ recipesRouter.get("/", async (req, res) => {
   const recipes = await prisma.recipe.findMany({
     where: { householdId: req.user!.householdId },
     orderBy: { createdAt: "desc" },
-    include: withAuthor,
+    include: recipeInclude,
   });
   res.json(recipes.map(toRecipeDTO));
 });
@@ -100,7 +101,7 @@ recipesRouter.get("/search", async (req, res) => {
   const recipes = ids.length
     ? await prisma.recipe.findMany({
         where: { id: { in: ids }, householdId: req.user!.householdId },
-        include: withAuthor,
+        include: recipeInclude,
       })
     : [];
   const byId = new Map(recipes.map((recipe) => [recipe.id, recipe]));
@@ -131,7 +132,7 @@ recipesRouter.get("/export", async (req, res) => {
   const recipes = await prisma.recipe.findMany({
     where: { householdId: req.user!.householdId },
     orderBy: { createdAt: "desc" },
-    include: withAuthor,
+    include: recipeInclude,
   });
 
   // fflate happily zips an empty set, but the resulting entry-less archive is
@@ -144,9 +145,18 @@ recipesRouter.get("/export", async (req, res) => {
   const files: Record<string, Uint8Array> = {};
   const usedNames = new Set<string>();
   for (const recipe of recipes) {
-    const { identifier: _identifier, author, ...dto } = toRecipeDTO(recipe);
+    const {
+      identifier: _identifier,
+      imageAsset: _imageAsset,
+      author,
+      ...dto
+    } = toRecipeDTO(recipe);
     const { identifier: _authorIdentifier, ...authorRest } = author;
-    const exportDto = { ...dto, author: authorRest };
+    // Uploaded photos are private to this household (their URLs need a session or
+    // token), so a portable export drops them and keeps only public image URLs the
+    // recipe was given.
+    const image = recipe.image.filter((url) => !isUploadedAssetUrl(url));
+    const exportDto = { ...dto, image, author: authorRest };
     const base = recipeFileBase(exportDto.name);
     let filename = `${base}.json`;
     for (let n = 2; usedNames.has(filename); n++) filename = `${base}-${n}.json`;
@@ -165,7 +175,7 @@ recipesRouter.get("/:id", async (req, res) => {
   const id = routeParam(req.params.id, "Recipe id");
   const recipe = await prisma.recipe.findFirst({
     where: { id, householdId: req.user!.householdId },
-    include: withAuthor,
+    include: recipeInclude,
   });
   if (!recipe) throw new AppError(404, "Recipe not found");
   res.json(toRecipeDTO(recipe));
@@ -233,14 +243,21 @@ recipesRouter.patch("/:id", requireWriteAuth, async (req, res) => {
   const input = recipeInputSchema.parse(recipeBody(req.body));
   const existing = await prisma.recipe.findFirst({
     where: { id, householdId: req.user!.householdId },
-    select: { id: true },
+    select: { id: true, imageAssetId: true },
   });
   if (!existing) throw new AppError(404, "Recipe not found");
+  if (input.imageAssetId) {
+    await assertImageAssetInHousehold(input.imageAssetId, req.user!.householdId);
+  }
   const recipe = await prisma.recipe.update({
     where: { id },
     data: toColumns(input),
-    include: withAuthor,
+    include: recipeInclude,
   });
+  // A replaced or removed cover is deleted once nothing else uses it.
+  if (existing.imageAssetId && existing.imageAssetId !== recipe.imageAssetId) {
+    await releaseAssets([existing.imageAssetId]);
+  }
   await indexRecipe(recipe);
   res.json(toRecipeDTO(recipe));
 });
@@ -249,7 +266,7 @@ recipesRouter.delete("/:id", requireWriteAuth, async (req, res) => {
   const id = routeParam(req.params.id, "Recipe id");
   const existing = await prisma.recipe.findFirst({
     where: { id, householdId: req.user!.householdId },
-    select: { id: true },
+    select: { id: true, imageAssetId: true },
   });
   if (!existing) throw new AppError(404, "Recipe not found");
   // Planned meals reference the recipe with onDelete: SetNull; remove them too to
@@ -261,5 +278,6 @@ recipesRouter.delete("/:id", requireWriteAuth, async (req, res) => {
     prisma.recipe.delete({ where: { id } }),
   ]);
   await removeRecipeFromIndex(id);
+  await releaseAssets([existing.imageAssetId]);
   res.json({ ok: true });
 });

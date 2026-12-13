@@ -41,7 +41,12 @@ export type AccessToken = {
 export type CreatedAccessToken = AccessToken & { token: string };
 
 /** Request body for creating/patching a recipe (a partial Schema.org Recipe). */
-export type RecipeInput = Partial<Omit<Recipe, "@context" | "@type" | "identifier">>;
+export type RecipeInput = Partial<
+  Omit<Recipe, "@context" | "@type" | "identifier" | "imageAsset">
+> & {
+  /** Attach an uploaded image (an ImageAsset identifier) as the cover; null removes it. */
+  imageAssetId?: string | null;
+};
 
 /** Response of POST /recipes/upload. */
 export type RecipeUploadResult = {

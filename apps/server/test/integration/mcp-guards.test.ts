@@ -24,16 +24,16 @@ describe("scope enforcement: every write tool rejects a read-only token", () => 
     { name: "remove_pantry_item", args: { itemId: "dummy-item-id" } },
   ];
 
-  it.each(cases)("$name returns a clean isError:true at HTTP 200, not a transport failure", async ({
-    name,
-    args,
-  }) => {
-    const { token } = await bearer({ scopes: ["read"] });
-    const res = await callMcpTool(getApp(), token, name, args);
-    expect(res.status).toBe(200);
-    expect(res.result?.isError).toBe(true);
-    expect(toolText(res)).toMatch(/read-only/i);
-  });
+  it.each(cases)(
+    "$name returns a clean isError:true at HTTP 200, not a transport failure",
+    async ({ name, args }) => {
+      const { token } = await bearer({ scopes: ["read"] });
+      const res = await callMcpTool(getApp(), token, name, args);
+      expect(res.status).toBe(200);
+      expect(res.result?.isError).toBe(true);
+      expect(toolText(res)).toMatch(/read-only/i);
+    },
+  );
 });
 
 describe("set_default_household requires write scope", () => {
@@ -62,6 +62,10 @@ describe("cross-household refusal: every householdId-accepting tool rejects a fo
     { name: "create_recipe", args: (id) => ({ name: "X", householdId: id }) },
     { name: "search_recipes", args: (id) => ({ query: "x", householdId: id }) },
     { name: "get_recipe", args: (id) => ({ recipeId: "dummy-recipe-id", householdId: id }) },
+    {
+      name: "get_recipe_photo",
+      args: (id) => ({ recipeId: "dummy-recipe-id", householdId: id }),
+    },
     { name: "list_recipes", args: (id) => ({ householdId: id }) },
     { name: "get_meal_plan", args: (id) => ({ startDate: "2026-01-01", householdId: id }) },
     {
@@ -94,15 +98,15 @@ describe("cross-household refusal: every householdId-accepting tool rejects a fo
     },
   ];
 
-  it.each(cases)("$name refuses a householdId the caller isn't a member of", async ({
-    name,
-    args,
-  }) => {
-    const { token } = await bearer({ scopes: ["read", "write"] });
-    const foreign = await makeUserWithHousehold();
+  it.each(cases)(
+    "$name refuses a householdId the caller isn't a member of",
+    async ({ name, args }) => {
+      const { token } = await bearer({ scopes: ["read", "write"] });
+      const foreign = await makeUserWithHousehold();
 
-    const res = await callMcpTool(getApp(), token, name, args(foreign.household.id));
-    expect(res.result?.isError, `${name} should refuse a foreign householdId`).toBe(true);
-    expect(toolText(res)).toMatch(/not a member/i);
-  });
+      const res = await callMcpTool(getApp(), token, name, args(foreign.household.id));
+      expect(res.result?.isError, `${name} should refuse a foreign householdId`).toBe(true);
+      expect(toolText(res)).toMatch(/not a member/i);
+    },
+  );
 });
