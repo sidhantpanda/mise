@@ -12,6 +12,17 @@ Use **Recipes → New recipe** to enter a recipe manually. Name and ingredients 
 most important fields; preparation time, yield, nutrition, images, sections, and
 instructions can be added as available.
 
+### Cover photos
+
+Upload a photo from your phone or computer by dropping it on the form or choosing
+it. JPEG, PNG, HEIC (iPhone), WebP, AVIF, GIF, and TIFF up to 20 MB are accepted.
+Mise resizes each photo for phones, tablets, and desktops, and removes location and
+camera metadata. You can link an image URL instead. Replacing or removing a photo
+deletes the old one.
+
+Uploaded photos have the same access as the recipe itself: they're visible only to
+members of your kitchen, or to an access token or MCP connection for it.
+
 To bring structured recipes from another system, upload or paste Schema.org Recipe
 JSON-LD. Mise also supports an optional public library catalog configured through
 `PUBLIC_LIBRARY_URL`.
@@ -25,6 +36,9 @@ to be flattened.
 ## Portability
 
 The household settings include an export of the recipe library. Keep this export
-with regular database backups when recipes are especially important.
+with regular database backups when recipes are especially important. Exports keep
+linked image URLs but leave out uploaded photos, because those are private to your
+kitchen. Back up the photo storage to keep them (see
+[Backups](/docs/operations/backups)).
 
 ![A recipe detail page with ingredients and instructions](/screenshots/recipe-detail.webp)

@@ -1,12 +1,13 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { MEAL_TYPES, PANTRY_LOCATIONS } from "common";
+import { IMAGE_VARIANT_NAMES, MEAL_TYPES, PANTRY_LOCATIONS } from "common";
 import { AppError } from "../lib/AppError.js";
 import { getUserHouseholds } from "../lib/household.js";
 import { toMealDTO, toPantryDTO, toRecipeDTO, toShoppingDTO } from "../lib/mappers.js";
-import { createRecipe, withAuthor } from "../lib/recipes.js";
+import { createRecipe, recipeInclude } from "../lib/recipes.js";
 import { isSearchEnabled, searchRecipes } from "../lib/recipeSearch.js";
 import { prisma } from "../prisma.js";
+import { getObject } from "../lib/storage.js";
 
 // The authenticated caller a per-request MCP server acts on behalf of. Derived from
 // the Bearer access token on the /mcp request — issued either by the OAuth flow
@@ -20,7 +21,7 @@ export type McpAuthContext = {
 
 type ToolResult = {
   isError?: boolean;
-  content: { type: "text"; text: string }[];
+  content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
 };
 
 const ok = (text: string): ToolResult => ({ content: [{ type: "text", text }] });
@@ -302,10 +303,64 @@ export function buildMcpServer(ctx: McpAuthContext): McpServer {
       const householdId = await resolveHousehold(ctx, args.householdId);
       const recipe = await prisma.recipe.findFirst({
         where: { id: args.recipeId, householdId },
-        include: withAuthor,
+        include: recipeInclude,
       });
       if (!recipe) throw new ToolError("No recipe with that id exists in this household.");
       return json(toRecipeDTO(recipe));
+    }),
+  );
+
+  // The recipe's uploaded photo as MCP image content, so an assistant can look at
+  // it. Same access as get_recipe (read scope, the caller's households) — the
+  // REST image URLs need the same Bearer token, which LLM clients can't attach to
+  // a plain URL fetch, so this is how they see it.
+  server.registerTool(
+    "get_recipe_photo",
+    {
+      title: "Get a recipe's photo from Mise",
+      description:
+        "Fetch the photo uploaded for a recipe, as an image. Use when the user asks what a " +
+        "dish looks like or wants feedback on their photo. Recipes with only a linked image " +
+        "URL return that URL instead.",
+      inputSchema: {
+        recipeId: z.string().describe("Recipe id from search_recipes or list_recipes."),
+        size: z
+          .enum(IMAGE_VARIANT_NAMES as [string, ...string[]])
+          .optional()
+          .describe("thumb (320px), mobile (750px, default), tablet (1280px) or web (1920px)."),
+        householdId: HOUSEHOLD_ID,
+      },
+    },
+    tool(async (args: { recipeId: string; size?: string; householdId?: string }) => {
+      requireScope(ctx, "read");
+      const householdId = await resolveHousehold(ctx, args.householdId);
+      const recipe = await prisma.recipe.findFirst({
+        where: { id: args.recipeId, householdId },
+        include: recipeInclude,
+      });
+      if (!recipe) throw new ToolError("No recipe with that id exists in this household.");
+      if (!recipe.imageAsset) {
+        return ok(
+          recipe.image[0]
+            ? `"${recipe.name}" has no uploaded photo; its image is linked at ${recipe.image[0]}`
+            : `"${recipe.name}" has no photo.`,
+        );
+      }
+      const variant = recipe.imageAsset.variants.find((v) => v.name === (args.size ?? "mobile"));
+      const object = variant ? await getObject(variant.key) : null;
+      if (!variant || !object) throw new ToolError("That photo is missing from storage.");
+      const bytes = Buffer.concat((await object.body.toArray()) as Uint8Array[]);
+      return {
+        content: [
+          { type: "image", data: bytes.toString("base64"), mimeType: variant.mimeType },
+          {
+            type: "text",
+            text:
+              `Photo of "${recipe.name}" (${variant.width}×${variant.height})` +
+              (recipe.imageAsset.alt ? `: ${recipe.imageAsset.alt}` : "."),
+          },
+        ],
+      };
     }),
   );
 
@@ -886,7 +941,7 @@ function registerChatGptTools(server: McpServer, ctx: McpAuthContext): void {
       requireScope(ctx, "read");
       const recipe = await prisma.recipe.findFirst({
         where: { id: args.id, householdId: ctx.householdId },
-        include: withAuthor,
+        include: recipeInclude,
       });
       if (!recipe) throw new ToolError("No recipe with that id exists in this household.");
       const dto = toRecipeDTO(recipe);

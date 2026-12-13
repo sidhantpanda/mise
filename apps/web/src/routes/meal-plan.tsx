@@ -6,6 +6,7 @@ import { useMe, useMeals, useRecipes } from "@/hooks";
 import { PlanMealDialog } from "@/components/plan-meal-dialog";
 import { WriteGuard } from "@/components/write-guard";
 import { Button } from "@/components/ui/button";
+import { recipeImageProps } from "@/lib/recipe-image";
 
 export const Route = createFileRoute("/meal-plan")({
   head: () => ({
@@ -90,7 +91,7 @@ function MealPlanPage() {
                                 className="shrink-0"
                               >
                                 <img
-                                  src={r.image[0]}
+                                  {...recipeImageProps(r, "40px")}
                                   alt=""
                                   className="size-10 rounded object-cover"
                                 />

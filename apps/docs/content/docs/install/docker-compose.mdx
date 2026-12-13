@@ -8,18 +8,52 @@ The repository's `compose.yml` is the supported production baseline. It starts:
 - `mise`: the API and server-rendered web app on one port
 - `postgres`: the source of truth for accounts, kitchens, and application data
 - `meilisearch`: the rebuildable full-text recipe index
+- `garage`: S3-compatible storage for uploaded recipe photos (optional; see
+  [Image storage](#image-storage))
 
 ## Create the deployment
 
 ```bash
 mkdir mise && cd mise
 curl -fsSLO https://raw.githubusercontent.com/sidhantpanda/mise/main/compose.yml
-echo "JWT_SECRET=$(openssl rand -hex 32)" > .env
+cat > .env <<EOF
+JWT_SECRET=$(openssl rand -hex 32)
+
+# Photo uploads, stored in the bundled Garage (S3-compatible) container
+COMPOSE_PROFILES=garage
+GARAGE_RPC_SECRET=$(openssl rand -hex 32)
+S3_ENDPOINT=http://garage:3900
+S3_REGION=garage
+S3_BUCKET=mise
+S3_ACCESS_KEY_ID=GK$(openssl rand -hex 12)
+S3_SECRET_ACCESS_KEY=$(openssl rand -hex 32)
+S3_FORCE_PATH_STYLE=true
+EOF
 docker compose up -d
 ```
 
-The named volumes `postgres-data` and `meili-data` survive restarts and
-`docker compose down`.
+The named volumes `postgres-data`, `meili-data`, and `garage-data` survive restarts
+and `docker compose down`. Keep the generated `.env`: Garage creates its bucket and
+access key from those values on first boot, and the app needs the same values to
+reach it.
+
+## Image storage
+
+Uploaded photos are stored in an S3-compatible bucket configured only through the
+`S3_*` variables. Nothing has a built-in default, and with no `S3_BUCKET` photo
+uploads are turned off while image URLs keep working.
+
+- **Bundled Garage.** `COMPOSE_PROFILES=garage` starts the `garage` service.
+  `--single-node --default-bucket` lays out a one-node cluster and creates the bucket
+  and key from `S3_BUCKET`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY`. Access
+  key IDs start with `GK`; secrets must be at least 16 characters.
+- **Your own provider.** Remove `COMPOSE_PROFILES` and `GARAGE_RPC_SECRET`, then
+  point the `S3_*` variables at AWS S3, Cloudflare R2, MinIO, or another compatible
+  store. Create the bucket first. It can stay private, because Mise streams images
+  through its own API. Compose prints warnings about the unset Garage variables;
+  they are harmless when the profile is off.
+
+See [Configuration](/docs/operations/configuration#image-storage) for every variable.
 
 ## Production environment
 
@@ -36,8 +70,8 @@ You can also change the published port:
 APP_PORT=3000
 ```
 
-Do not expose PostgreSQL or Meilisearch ports to the public internet. The reference
-Compose file keeps both services on its private network.
+Do not expose PostgreSQL, Meilisearch, or Garage ports to the public internet. The
+reference Compose file keeps all three on its private network.
 
 ## Verify the deployment
 

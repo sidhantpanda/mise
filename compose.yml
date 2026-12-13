@@ -9,6 +9,11 @@ services:
         condition: service_healthy
       meilisearch:
         condition: service_started
+      # Optional: absent when the `garage` profile is off (using your own S3).
+      garage:
+        condition: service_started
+        required: false
+    # S3_* storage settings (and everything else in .env) reach the app from here.
     env_file:
       - path: .env
         required: false
@@ -63,6 +68,44 @@ services:
     volumes:
       - meili-data:/meili_data
 
+  # Bundled S3-compatible object storage for uploaded images. Enabled by
+  # COMPOSE_PROFILES=garage in .env; drop that line (and point the S3_* variables
+  # at your own provider) to use AWS S3, R2, MinIO, … instead. Its API is only
+  # reachable inside the compose network. --single-node + --default-bucket create
+  # the cluster layout, bucket and access key from these variables on first boot.
+  # No fallbacks: every value comes from .env (see .env.example).
+  garage:
+    image: dxflrs/garage:v2.6.0
+    container_name: mise-garage
+    restart: unless-stopped
+    profiles: [garage]
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET}
+      GARAGE_DEFAULT_BUCKET: ${S3_BUCKET}
+      GARAGE_DEFAULT_ACCESS_KEY: ${S3_ACCESS_KEY_ID}
+      GARAGE_DEFAULT_SECRET_KEY: ${S3_SECRET_ACCESS_KEY}
+    configs:
+      - source: garage
+        target: /etc/garage.toml
+    volumes:
+      - garage-data:/var/lib/garage
+
+configs:
+  garage:
+    content: |
+      metadata_dir = "/var/lib/garage/meta"
+      data_dir = "/var/lib/garage/data"
+      db_engine = "sqlite"
+      replication_factor = 1
+      rpc_bind_addr = "[::]:3901"
+      rpc_public_addr = "127.0.0.1:3901"
+
+      [s3_api]
+      s3_region = "${S3_REGION}"
+      api_bind_addr = "[::]:3900"
+
 volumes:
   postgres-data:
   meili-data:
+  garage-data:

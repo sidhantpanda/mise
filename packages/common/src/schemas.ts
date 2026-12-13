@@ -159,6 +159,8 @@ export const recipeInputSchema = z.object({
   name: z.string().trim().min(1).optional(),
   description: optionalString.optional(),
   image: stringList.optional(),
+  // An uploaded cover photo (see POST /api/assets); null detaches it.
+  imageAssetId: z.string().uuid().nullish(),
   author: authorSchema.optional(),
   prepTime: optionalString.optional(),
   cookTime: optionalString.optional(),

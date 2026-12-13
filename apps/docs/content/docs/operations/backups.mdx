@@ -3,8 +3,10 @@ title: Backups and restore
 description: Protect the PostgreSQL data that makes up a Mise kitchen.
 ---
 
-PostgreSQL is the source of truth. Meilisearch contains a derived recipe index that
-Mise can rebuild, so PostgreSQL is the critical backup target.
+PostgreSQL is the source of truth for everything except uploaded photos, whose bytes
+live in object storage. Meilisearch contains a derived recipe index that Mise can
+rebuild. Back up PostgreSQL and the photo bucket together. A database restored
+without the matching photos shows recipes with broken cover images.
 
 ## Create a logical backup
 
@@ -30,6 +32,22 @@ pg_restore --list mise-2026-09-13.dump > /dev/null
 
 The strongest verification is a periodic restore into a temporary PostgreSQL
 instance followed by application-level checks.
+
+## Back up uploaded photos
+
+With the bundled Garage, the photos are in the `garage-data` volume. Archive it while
+Garage is stopped so its metadata database is consistent:
+
+```bash
+docker compose stop garage
+docker run --rm -v mise_garage-data:/data -v "$PWD":/backup alpine \
+  tar czf /backup/garage-$(date +%Y-%m-%d).tgz -C /data .
+docker compose start garage
+```
+
+The volume name is prefixed with the Compose project name (the directory name by
+default); `docker volume ls` shows it. With an external provider, use that provider's
+versioning, replication, or a tool such as `rclone sync`.
 
 ## Restore
 

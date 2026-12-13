@@ -28,6 +28,21 @@ const schema = z.object({
   // everywhere, so a missing Meilisearch never breaks the app.
   MEILI_URL: z.string().url().optional(),
   MEILI_MASTER_KEY: z.string().optional(),
+  // S3-compatible object storage for uploaded images, read only from the
+  // environment / .env. compose.yml and compose.dev.yml run Garage from these same
+  // variables; point them at AWS S3, Cloudflare R2, MinIO, … to use that instead.
+  // Image uploads are disabled while S3_BUCKET is unset. Leave S3_ENDPOINT unset
+  // for AWS itself; leave the key pair unset to use the AWS SDK's credential chain
+  // (instance roles, AWS_PROFILE, …).
+  S3_ENDPOINT: z.string().url().optional(),
+  S3_REGION: z.string().optional(),
+  S3_BUCKET: z.string().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  // "true" for path-style URLs (endpoint/bucket/key) instead of virtual-host style
+  // (bucket.endpoint/key) — needed by Garage and MinIO, which rarely have wildcard
+  // DNS for bucket subdomains.
+  S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).optional(),
   // Points at the public recipe library's list.json (a curated index of
   // community recipes anyone can browse and import). Relative file_location
   // entries in that list are resolved against this URL. Override to host your
@@ -70,10 +85,21 @@ const meiliUrl = parsed.data.MEILI_URL ?? (isProduction ? undefined : "http://lo
 const meiliMasterKey =
   parsed.data.MEILI_MASTER_KEY ?? (isProduction ? undefined : "dev-meili-master-key");
 
+// Object storage is all-or-nothing: once a bucket is named, the region must be
+// too (there is deliberately no fallback — every value comes from the
+// environment / .env). Without S3_BUCKET, uploads are simply disabled.
+if (parsed.data.S3_BUCKET && !parsed.data.S3_REGION) {
+  console.error(
+    "S3_REGION is required when S3_BUCKET is set (use `garage` for the bundled Garage).",
+  );
+  process.exit(1);
+}
+
 export const env = {
   ...parsed.data,
   JWT_SECRET: jwtSecret,
   COOKIE_SECURE: cookieSecure,
   MEILI_URL: meiliUrl,
   MEILI_MASTER_KEY: meiliMasterKey,
+  S3_FORCE_PATH_STYLE: parsed.data.S3_FORCE_PATH_STYLE === "true",
 };

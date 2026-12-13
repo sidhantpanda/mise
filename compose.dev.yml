@@ -45,3 +45,39 @@ services:
       - "${MEILI_PORT:-7700}:7700"
     volumes:
       - ./data/meili:/meili_data
+
+  # S3-compatible object storage for uploaded images. --single-node lays out a
+  # one-node cluster and --default-bucket creates the bucket + access key from
+  # the GARAGE_DEFAULT_* variables on first boot (both are no-ops afterwards).
+  # Every value comes from .env — see .env.example for how to generate them.
+  garage:
+    image: dxflrs/garage:v2.6.0
+    container_name: mise-garage
+    restart: unless-stopped
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?Set GARAGE_RPC_SECRET in .env (see .env.example)}
+      GARAGE_DEFAULT_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in .env (see .env.example)}
+      GARAGE_DEFAULT_ACCESS_KEY: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID in .env (see .env.example)}
+      GARAGE_DEFAULT_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY in .env (see .env.example)}
+    configs:
+      - source: garage
+        target: /etc/garage.toml
+    ports:
+      - "${GARAGE_PORT:?Set GARAGE_PORT in .env (see .env.example)}:3900"
+    volumes:
+      - ./data/garage:/var/lib/garage
+
+configs:
+  garage:
+    content: |
+      metadata_dir = "/var/lib/garage/meta"
+      data_dir = "/var/lib/garage/data"
+      db_engine = "sqlite"
+      replication_factor = 1
+      rpc_bind_addr = "[::]:3901"
+      rpc_public_addr = "127.0.0.1:3901"
+
+      [s3_api]
+      s3_region = "${S3_REGION:?Set S3_REGION in .env (see .env.example)}"
+      api_bind_addr = "[::]:3900"

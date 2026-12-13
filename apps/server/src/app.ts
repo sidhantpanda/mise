@@ -5,6 +5,7 @@ import cors from "cors";
 import { env } from "./env.js";
 import { ensureDatabase } from "./startup/ensureDatabase.js";
 import { ensureSearch } from "./startup/ensureSearch.js";
+import { ensureStorage } from "./startup/ensureStorage.js";
 import {
   oauthProtectedResource,
   requireAuth,
@@ -17,6 +18,7 @@ import { accessTokensRouter } from "./routes/accessTokens.js";
 import { householdsRouter } from "./routes/households.js";
 import { invitationsRouter } from "./routes/invitations.js";
 import { recipesRouter } from "./routes/recipes.js";
+import { assetsRouter } from "./routes/assets.js";
 import { publicLibraryRouter } from "./routes/publicLibrary.js";
 import { oauthRouter, wellKnownRouter } from "./routes/oauth.js";
 import { mealsRouter } from "./routes/meals.js";
@@ -34,6 +36,7 @@ import { createOpenApiDocument, swaggerHtml } from "./openapi.js";
 export async function createApiApp(): Promise<express.Express> {
   await ensureDatabase();
   await ensureSearch();
+  await ensureStorage();
 
   const app = express();
 
@@ -72,6 +75,7 @@ export async function createApiApp(): Promise<express.Express> {
   app.use("/api/households", requireAuth, requireSessionAuth, householdsRouter);
   app.use("/api/invitations", requireAuth, requireSessionAuth, invitationsRouter);
   app.use("/api/recipes", requireAuth, requireHousehold, recipesRouter);
+  app.use("/api/assets", requireAuth, requireHousehold, assetsRouter);
   app.use("/api/public-library", requireAuth, requireHousehold, publicLibraryRouter);
   app.use("/api/meals", requireAuth, requireHousehold, mealsRouter);
   app.use("/api/shopping", requireAuth, requireHousehold, shoppingRouter);

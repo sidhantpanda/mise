@@ -12,7 +12,9 @@ type RouteSpec = {
   description?: string;
   security?: SecurityMode;
   requestBody?: Schema;
-  responses?: Record<number, { description: string; schema?: Schema }>;
+  /** Defaults to application/json. */
+  requestContentType?: string;
+  responses?: Record<number, { description: string; schema?: Schema; contentType?: string }>;
 };
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -216,7 +218,13 @@ const schemas = {
       identifier: { type: "string" },
       name: { type: "string" },
       description: { type: "string" },
-      image: { type: "array", items: { type: "string" } },
+      image: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Absolute image URLs. With an uploaded cover this is its largest variant; use imageAsset for responsive sizes.",
+      },
+      imageAsset: ref("ImageAsset"),
       author: {
         type: "object",
         properties: {
@@ -259,6 +267,54 @@ const schemas = {
       "recipeInstructions",
     ],
   },
+  ImageAssetVariant: {
+    type: "object",
+    properties: {
+      name: { type: "string", enum: ["thumb", "mobile", "tablet", "web"] },
+      url: { type: "string", description: "Path relative to the app origin." },
+      width: { type: "integer" },
+      height: { type: "integer" },
+      mimeType: { type: "string" },
+      byteSize: { type: "integer" },
+    },
+    required: ["name", "url", "width", "height", "mimeType", "byteSize"],
+  },
+  ImageAsset: {
+    type: "object",
+    properties: {
+      identifier: { type: "string", format: "uuid" },
+      kind: { type: "string", enum: ["Image"] },
+      width: { type: "integer" },
+      height: { type: "integer" },
+      dominantColor: { type: "string", description: "#rrggbb" },
+      alt: { type: "string" },
+      originalName: { type: "string" },
+      createdAt: { type: "string", format: "date-time" },
+      variants: arrayOf(ref("ImageAssetVariant")),
+    },
+    required: [
+      "identifier",
+      "kind",
+      "width",
+      "height",
+      "alt",
+      "originalName",
+      "createdAt",
+      "variants",
+    ],
+  },
+  ImageUpload: {
+    type: "object",
+    properties: {
+      file: {
+        type: "string",
+        format: "binary",
+        description: "JPEG, PNG, HEIC, WebP, AVIF, GIF or TIFF, up to 20 MB.",
+      },
+      alt: { type: "string", maxLength: 500 },
+    },
+    required: ["file"],
+  },
   RecipeInput: {
     type: "object",
     additionalProperties: true,
@@ -266,6 +322,12 @@ const schemas = {
       name: { type: "string", minLength: 1 },
       description: { type: "string" },
       image: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
+      imageAssetId: {
+        type: ["string", "null"],
+        format: "uuid",
+        description:
+          "Attach an uploaded image (POST /api/assets) as the cover; null removes it. A replaced or removed cover is deleted.",
+      },
       author: { type: "object", properties: { name: { type: "string" } } },
       prepTime: { type: "string" },
       cookTime: { type: "string" },
@@ -608,6 +670,64 @@ const routes: RouteSpec[] = [
     responses: { 200: { description: "Recipe deleted.", schema: ok } },
   },
   {
+    method: "post",
+    path: "/api/assets",
+    tags: ["Assets"],
+    summary: "Upload an image",
+    description:
+      "Accepts JPEG, PNG, HEIC (iPhone), WebP, AVIF, GIF or TIFF. Stores the image privately and renders resized, metadata-stripped WebP variants (thumb 320px, mobile 750px, tablet 1280px, web 1920px; never upscaled). The asset is unattached until referenced, e.g. by a recipe's imageAssetId; unattached uploads are deleted after 24 hours. 415 for unsupported formats, 413 over 100 megapixels, 503 when object storage isn't configured.",
+    security: "write",
+    requestContentType: "multipart/form-data",
+    requestBody: ref("ImageUpload"),
+    responses: { 201: { description: "Stored image.", schema: ref("ImageAsset") } },
+  },
+  {
+    method: "get",
+    path: "/api/assets/{id}",
+    tags: ["Assets"],
+    summary: "Get an image's metadata",
+    security: "auth",
+    responses: { 200: { description: "Image.", schema: ref("ImageAsset") } },
+  },
+  {
+    method: "patch",
+    path: "/api/assets/{id}",
+    tags: ["Assets"],
+    summary: "Update an image's alt text",
+    security: "write",
+    requestBody: {
+      type: "object",
+      properties: { alt: { type: "string", maxLength: 500 } },
+      required: ["alt"],
+    },
+    responses: { 200: { description: "Updated image.", schema: ref("ImageAsset") } },
+  },
+  {
+    method: "delete",
+    path: "/api/assets/{id}",
+    tags: ["Assets"],
+    summary: "Delete an unused image",
+    description: "409 while anything (such as a recipe cover) still uses it.",
+    security: "write",
+    responses: { 200: { description: "Image deleted.", schema: ok } },
+  },
+  {
+    method: "get",
+    path: "/api/assets/{id}/{variant}",
+    tags: ["Assets"],
+    summary: "Download an image variant",
+    description:
+      "Same access as recipes: the session cookie or a Bearer access token (read scope), within the caller's household; another household's image is a 404. Cached privately and immutably. variant is one of thumb, mobile, tablet, web.",
+    security: "auth",
+    responses: {
+      200: {
+        description: "WebP image.",
+        contentType: "image/webp",
+        schema: { type: "string", format: "binary" },
+      },
+    },
+  },
+  {
     method: "get",
     path: "/api/meals",
     tags: ["Meals"],
@@ -748,12 +868,12 @@ function securityFor(mode?: SecurityMode) {
   return [{ cookieAuth: [] }, { bearerAuth: [] }];
 }
 
-function requestBody(schema?: Schema) {
+function requestBody(schema?: Schema, contentType = "application/json") {
   if (!schema) return undefined;
   return {
     required: true,
     content: {
-      "application/json": { schema },
+      [contentType]: { schema },
     },
   };
 }
@@ -766,7 +886,11 @@ function responsesFor(route: RouteSpec) {
       {
         description: response.description,
         ...(response.schema
-          ? { content: { "application/json": { schema: response.schema } } }
+          ? {
+              content: {
+                [response.contentType ?? "application/json"]: { schema: response.schema },
+              },
+            }
           : {}),
       },
     ]),
@@ -793,7 +917,9 @@ function buildPaths() {
       ...(route.description ? { description: route.description } : {}),
       ...(securityFor(route.security) ? { security: securityFor(route.security) } : {}),
       ...(pathParameters(route.path).length ? { parameters: pathParameters(route.path) } : {}),
-      ...(route.requestBody ? { requestBody: requestBody(route.requestBody) } : {}),
+      ...(route.requestBody
+        ? { requestBody: requestBody(route.requestBody, route.requestContentType) }
+        : {}),
       responses: {
         ...responsesFor(route),
         400: {
@@ -837,6 +963,7 @@ export function createOpenApiDocument(req: Request) {
       { name: "Household" },
       { name: "Invitations" },
       { name: "Recipes" },
+      { name: "Assets" },
       { name: "Meals" },
       { name: "Shopping" },
       { name: "Pantry" },

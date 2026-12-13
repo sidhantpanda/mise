@@ -44,6 +44,7 @@ Every tool acts on the household you chose when connecting, and takes an optiona
 | `create_recipe`         | `write` | Save a recipe — structured fields and/or full Schema.org JSON-LD     |
 | `search_recipes`        | `read`  | Typo-tolerant full-text search over your library                     |
 | `get_recipe`            | `read`  | One recipe in full, as Schema.org Recipe JSON-LD                     |
+| `get_recipe_photo`      | `read`  | The recipe's uploaded photo, as an image the assistant can see       |
 | `list_recipes`          | `read`  | Browse the library, newest first (paged)                             |
 | `get_meal_plan`         | `read`  | Planned meals for a day or a date range, with recipes attached       |
 | `add_meal_to_plan`      | `write` | Schedule a recipe on a date + meal type                              |

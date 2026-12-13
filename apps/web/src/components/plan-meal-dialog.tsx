@@ -16,6 +16,7 @@ import { useDebouncedValue, useMe, useRecipes, useRecipeSearch } from "@/hooks";
 import { useCreateMeal, useUpdateMeal, useDeleteMeal } from "@/hooks/mutations";
 import { toast } from "sonner";
 import { Search } from "lucide-react";
+import { recipeImageProps } from "@/lib/recipe-image";
 
 const mealTypes = ["Breakfast", "Lunch", "Dinner", "Snack"] as const;
 
@@ -177,7 +178,11 @@ export function PlanMealDialog({
                     recipeId === r.identifier ? "bg-primary/10" : ""
                   }`}
                 >
-                  <img src={r.image[0]} alt="" className="size-10 rounded object-cover" />
+                  <img
+                    {...recipeImageProps(r, "40px")}
+                    alt=""
+                    className="size-10 rounded object-cover"
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium truncate">{r.name}</div>
                     <div className="text-xs text-muted-foreground truncate">
