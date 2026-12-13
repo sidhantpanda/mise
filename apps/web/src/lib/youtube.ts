@@ -1,3 +1,5 @@
+import { httpUrl, type Recipe } from "common";
+
 // Recognises YouTube links so a recipe's video can be embedded in place.
 
 export type YouTubeVideo = {
@@ -66,8 +68,37 @@ export function parseYouTubeUrl(link: string | undefined): YouTubeVideo | null {
  * Privacy-enhanced embed URL: youtube-nocookie.com sets no cookies until the
  * viewer presses play.
  */
-export function youTubeEmbedUrl(video: YouTubeVideo): string {
-  const params = new URLSearchParams({ rel: "0" });
+export function youTubeEmbedUrl(video: YouTubeVideo, opts: { autoplay?: boolean } = {}): string {
+  // enablejsapi lets the page seek the player with postMessage (see RecipeVideo).
+  const params = new URLSearchParams({ rel: "0", enablejsapi: "1" });
   if (video.start) params.set("start", String(video.start));
-  return `https://www.youtube-nocookie.com/embed/${video.id}?${params}`;
+  if (opts.autoplay) params.set("autoplay", "1");
+  return `${YOUTUBE_EMBED_ORIGIN}/embed/${video.id}?${params}`;
+}
+
+export const YOUTUBE_EMBED_ORIGIN = "https://www.youtube-nocookie.com";
+
+/**
+ * Where in `videoId` a step's link points, in seconds — only when the link is
+ * that same YouTube video and carries a start time; otherwise undefined.
+ */
+export function stepVideoStart(stepUrl: string | undefined, videoId: string): number | undefined {
+  const step = parseYouTubeUrl(stepUrl);
+  return step && step.id === videoId ? step.start : undefined;
+}
+
+/** 178 → "2:58", 3723 → "1:02:03". */
+export function formatTimestamp(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+/** The recipe's video when it's on YouTube (its own link, else the embed link). */
+export function recipeYouTubeVideo(recipe: Pick<Recipe, "video">): YouTubeVideo | null {
+  return (
+    parseYouTubeUrl(httpUrl(recipe.video?.url)) ?? parseYouTubeUrl(httpUrl(recipe.video?.embedUrl))
+  );
 }

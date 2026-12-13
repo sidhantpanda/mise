@@ -1,9 +1,24 @@
+import { Play } from "lucide-react";
 import type { HowToStep, RecipeInstruction } from "common";
+import { Button } from "@/components/ui/button";
+import { formatTimestamp, stepVideoStart } from "@/lib/youtube";
+
+/**
+ * The embedded YouTube video steps can jump into. A step shows a timestamp only
+ * when its link is this same video with a start time.
+ */
+export type MethodVideo = { videoId: string; onSeek: (seconds: number) => void };
 
 // Renders a recipe's method as numbered steps, flattening HowToSection groups
 // while keeping their section headings. Shared by the household recipe page and
 // the public library preview so both render instructions identically.
-export function RecipeMethod({ instructions }: { instructions: RecipeInstruction[] }) {
+export function RecipeMethod({
+  instructions,
+  video,
+}: {
+  instructions: RecipeInstruction[];
+  video?: MethodVideo;
+}) {
   return (
     <div className="space-y-7">
       {numberSteps(instructions).map((block, index) => {
@@ -19,6 +34,7 @@ export function RecipeMethod({ instructions }: { instructions: RecipeInstruction
                     key={`${block.name ?? "section"}-${stepIndex}`}
                     number={number}
                     step={step}
+                    video={video}
                   />
                 ))}
               </div>
@@ -26,7 +42,7 @@ export function RecipeMethod({ instructions }: { instructions: RecipeInstruction
           );
         }
 
-        return <MethodStep key={index} number={block.number} step={block.step} />;
+        return <MethodStep key={index} number={block.number} step={block.step} video={video} />;
       })}
     </div>
   );
@@ -57,13 +73,37 @@ function numberSteps(instructions: RecipeInstruction[]): MethodBlock[] {
   return blocks;
 }
 
-function MethodStep({ number, step }: { number: number; step: HowToStep }) {
+function MethodStep({
+  number,
+  step,
+  video,
+}: {
+  number: number;
+  step: HowToStep;
+  video?: MethodVideo;
+}) {
+  const start = video ? stepVideoStart(step.url, video.videoId) : undefined;
   return (
     <div className="flex gap-3 sm:gap-4">
       <div className="shrink-0 size-8 sm:size-9 rounded-full bg-primary text-primary-foreground grid place-items-center text-display text-lg">
         {number}
       </div>
-      <p className="text-[15px] leading-relaxed pt-1.5">{step.text}</p>
+      <p className="text-[15px] leading-relaxed pt-1.5">
+        {step.text}
+        {video && start !== undefined && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => video.onSeek(start)}
+            aria-label={`Play the video from ${formatTimestamp(start)}`}
+            className="ml-2 h-6 gap-1 rounded-full bg-secondary px-2 align-middle text-xs font-medium tabular-nums text-secondary-foreground hover:bg-primary hover:text-primary-foreground [&_svg]:size-3"
+          >
+            <Play className="fill-current" />
+            {formatTimestamp(start)}
+          </Button>
+        )}
+      </p>
     </div>
   );
 }

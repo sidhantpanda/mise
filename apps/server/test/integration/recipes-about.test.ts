@@ -31,7 +31,15 @@ const jsonLd = {
     uploadDate: "2025-06-28",
   },
   recipeIngredient: ["1 kg chicken"],
-  recipeInstructions: ["Cook it."],
+  recipeInstructions: [
+    {
+      "@type": "HowToStep",
+      name: "Grind",
+      text: "Grind the cardamom.",
+      url: "https://www.youtube.com/watch?v=abc123&t=178s",
+    },
+    { "@type": "HowToStep", text: "Cook it.", url: "javascript:alert(1)" },
+  ],
 };
 
 async function importRecipe(user: SignedUpUser) {
@@ -63,6 +71,20 @@ describe("recipe chef, video and source", () => {
       embedUrl: "https://www.youtube.com/embed/abc123",
     });
     expect(recipe.isBasedOn).toBe("https://www.youtube.com/watch?v=abc123");
+  });
+
+  it("keeps each step's video timestamp link, dropping unsafe ones", async () => {
+    const user = await withHousehold();
+    const recipe = await importRecipe(user);
+    expect(recipe.recipeInstructions).toEqual([
+      {
+        "@type": "HowToStep",
+        name: "Grind",
+        text: "Grind the cardamom.",
+        url: "https://www.youtube.com/watch?v=abc123&t=178s",
+      },
+      { "@type": "HowToStep", text: "Cook it." },
+    ]);
   });
 
   it("takes a recipe page's own url as the source when there's no isBasedOn", async () => {

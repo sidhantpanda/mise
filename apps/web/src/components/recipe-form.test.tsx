@@ -402,3 +402,81 @@ describe("RecipeForm About fields", () => {
     );
   });
 });
+
+describe("RecipeForm step structure", () => {
+  const url = (t: number) => `https://www.youtube.com/watch?v=tpb8D4q7-g4&t=${t}s`;
+
+  it("keeps sections, step names and timestamps through text edits, adds and deletes", async () => {
+    const user = userEvent.setup();
+    const seen = capturePatch();
+    renderForm(
+      makeRecipeFixture({
+        recipeInstructions: [
+          {
+            "@type": "HowToSection",
+            name: "Marinate",
+            itemListElement: [
+              { "@type": "HowToStep", name: "Grind", text: "Grind cardamom.", url: url(178) },
+              { "@type": "HowToStep", text: "Season chicken.", url: url(66) },
+            ],
+          },
+          {
+            "@type": "HowToSection",
+            name: "Cook",
+            itemListElement: [{ "@type": "HowToStep", text: "Seal the pot.", url: url(700) }],
+          },
+        ],
+      }),
+    );
+
+    const steps = () => screen.getAllByPlaceholderText("Step-by-step instructions");
+    await user.type(steps()[0], " Finely.");
+    await user.click(screen.getByRole("button", { name: "Remove method 2" }));
+    await user.click(screen.getByRole("button", { name: /Add method/ }));
+    await user.type(steps()[2], "Rest 10 minutes.");
+    // A step added but left blank is dropped on save.
+    await user.click(screen.getByRole("button", { name: /Add method/ }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(seen.body).toBeDefined());
+    expect(seen.body?.recipeInstructions).toEqual([
+      {
+        "@type": "HowToSection",
+        name: "Marinate",
+        itemListElement: [
+          { "@type": "HowToStep", name: "Grind", text: "Grind cardamom. Finely.", url: url(178) },
+        ],
+      },
+      {
+        "@type": "HowToSection",
+        name: "Cook",
+        itemListElement: [
+          { "@type": "HowToStep", text: "Seal the pot.", url: url(700) },
+          { "@type": "HowToStep", text: "Rest 10 minutes." },
+        ],
+      },
+    ]);
+  });
+
+  it("keeps step timestamps from pasted JSON-LD", async () => {
+    const user = userEvent.setup();
+    const seen = captureCreate();
+    stubClipboard(
+      JSON.stringify({
+        "@type": "Recipe",
+        name: "Biryani",
+        recipeInstructions: [{ "@type": "HowToStep", text: "Grind.", url: url(178) }],
+      }),
+    );
+    renderForm();
+
+    await user.click(screen.getByRole("button", { name: /Paste JSON-LD/ }));
+    await waitFor(() => expect(screen.getByLabelText("Name")).toHaveValue("Biryani"));
+    await user.click(screen.getByRole("button", { name: "Add recipe" }));
+
+    await waitFor(() => expect(seen.body).toBeDefined());
+    expect(seen.body?.recipeInstructions).toEqual([
+      { "@type": "HowToStep", text: "Grind.", url: url(178) },
+    ]);
+  });
+});
