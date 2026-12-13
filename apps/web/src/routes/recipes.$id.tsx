@@ -5,6 +5,7 @@ import { useIsReadOnly } from "@/hooks/read-only";
 import { Button } from "@/components/ui/button";
 import { RecipeMethod } from "@/components/recipes/recipe-method";
 import { RecipeAbout } from "@/components/recipes/recipe-about";
+import { RecipeVideo } from "@/components/recipes/recipe-video";
 import { formatDuration, type Recipe } from "common";
 import { useMe, useRecipes, recipesQueryOptions } from "@/hooks";
 import { useDeleteRecipe, useAddFromRecipe } from "@/hooks/mutations";
@@ -225,6 +226,7 @@ function RecipePage() {
           </div>
 
           <RecipeAbout recipe={r} currentUserId={currentUserId} />
+          <RecipeVideo recipe={r} />
         </div>
 
         {/* Ordered ahead of Method here so it appears above it on mobile; the
