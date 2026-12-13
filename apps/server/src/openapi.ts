@@ -227,13 +227,34 @@ const schemas = {
       imageAsset: ref("ImageAsset"),
       author: {
         type: "object",
+        description: "The chef or creator the recipe comes from; present only when known.",
         properties: {
           "@type": { type: "string", enum: ["Person"] },
-          identifier: { type: "string" },
           name: { type: "string" },
+          url: { type: "string", format: "uri" },
         },
         required: ["@type", "name"],
       },
+      addedBy: {
+        type: "object",
+        description: "The household member who saved the recipe to Mise (not Schema.org).",
+        properties: { identifier: { type: "string" }, name: { type: "string" } },
+        required: ["identifier", "name"],
+      },
+      video: {
+        type: "object",
+        description: "A public video of the recipe (Schema.org VideoObject).",
+        properties: {
+          "@type": { type: "string", enum: ["VideoObject"] },
+          url: { type: "string", format: "uri" },
+          name: { type: "string" },
+          duration: { type: "string" },
+          embedUrl: { type: "string", format: "uri" },
+          thumbnailUrl: { type: "string", format: "uri" },
+        },
+        required: ["@type", "url"],
+      },
+      isBasedOn: { type: "string", format: "uri", description: "The original recipe's URL." },
       datePublished: { type: "string" },
       prepTime: { type: "string" },
       cookTime: { type: "string" },
@@ -261,7 +282,6 @@ const schemas = {
       "name",
       "description",
       "image",
-      "author",
       "datePublished",
       "recipeIngredient",
       "recipeInstructions",
@@ -328,7 +348,26 @@ const schemas = {
         description:
           "Attach an uploaded image (POST /api/assets) as the cover; null removes it. A replaced or removed cover is deleted.",
       },
-      author: { type: "object", properties: { name: { type: "string" } } },
+      author: {
+        description:
+          "The chef: a name, or { name, url }. An empty name removes the chef; an empty url removes the link.",
+        anyOf: [
+          { type: "string" },
+          {
+            type: "object",
+            properties: { name: { type: "string" }, url: { type: "string" } },
+            required: ["name"],
+          },
+        ],
+      },
+      video: {
+        description: "Public video URL (or a VideoObject); empty string or null removes it.",
+        anyOf: [{ type: "string" }, { type: "object" }, { type: "null" }],
+      },
+      isBasedOn: {
+        description: "Original recipe URL; empty string or null removes it.",
+        type: ["string", "null"],
+      },
       prepTime: { type: "string" },
       cookTime: { type: "string" },
       performTime: { type: "string" },

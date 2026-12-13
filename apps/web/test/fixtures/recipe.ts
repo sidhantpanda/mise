@@ -10,7 +10,7 @@ export function makeRecipeFixture(overrides: Partial<Recipe> = {}): Recipe {
     name: "Test Recipe",
     description: "A recipe for testing.",
     image: [],
-    author: { "@type": "Person", name: "Test Author", identifier: "u1" },
+    addedBy: { identifier: "u1", name: "Test User" },
     datePublished: "2026-01-01",
     prepTime: "PT10M",
     cookTime: "PT20M",

@@ -6,7 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/field";
 import { WriteGuard } from "@/components/write-guard";
 import { ImagePlus, Link2, Plus, Trash2, Sparkles } from "lucide-react";
-import type { ImageAsset, Recipe, RecipeInstruction } from "common";
+import {
+  httpUrl,
+  schemaAuthorOf,
+  schemaUrlOf,
+  type ImageAsset,
+  type Recipe,
+  type RecipeInstruction,
+} from "common";
 import { ImageUpload } from "@/components/image-upload";
 import { useCreateRecipe, useUpdateRecipe } from "@/hooks/mutations";
 import { toast } from "sonner";
@@ -25,6 +32,11 @@ const blank = () => ({
   category: "Main Course",
   cuisine: "",
   keywords: "",
+  // About: where the recipe comes from. All optional, all public http(s) links.
+  chef: "",
+  chefUrl: "",
+  videoUrl: "",
+  sourceUrl: "",
   ingredients: [""],
   instructions: [""],
   structuredInstructions: null as RecipeInstruction[] | null,
@@ -125,6 +137,10 @@ const formFromRecipe = (recipe: Recipe | undefined): RecipeFormState =>
         category: recipe.recipeCategory,
         cuisine: recipe.recipeCuisine,
         keywords: recipe.keywords.join(", "),
+        chef: recipe.author?.name ?? "",
+        chefUrl: recipe.author?.url ?? "",
+        videoUrl: recipe.video?.url ?? "",
+        sourceUrl: recipe.isBasedOn ?? "",
         ingredients: recipe.recipeIngredient.length ? recipe.recipeIngredient : [""],
         instructions: recipe.recipeInstructions.length
           ? instructionTexts(recipe.recipeInstructions)
@@ -204,6 +220,7 @@ export function RecipeForm({
       const steps = instructionTexts(structuredInstructions);
 
       const importedImage = asString(image);
+      const chef = schemaAuthorOf(r.author);
       setForm((f) => ({
         name: asString(r.name),
         description: asString(r.description),
@@ -220,6 +237,10 @@ export function RecipeForm({
         keywords: Array.isArray(r.keywords)
           ? asStringArray(r.keywords).join(", ")
           : asString(r.keywords),
+        chef: chef?.name ?? "",
+        chefUrl: chef?.url ?? "",
+        videoUrl: schemaUrlOf(r.video) ?? "",
+        sourceUrl: schemaUrlOf(r.isBasedOn) ?? schemaUrlOf(r.url) ?? "",
         ingredients: ingredients.length ? ingredients : [""],
         instructions: steps.length ? steps : [""],
         structuredInstructions: structuredInstructions.length ? structuredInstructions : null,
@@ -237,6 +258,17 @@ export function RecipeForm({
       toast.error("Recipe needs a name");
       return;
     }
+    const links = [
+      ["Chef link", form.chefUrl],
+      ["Video link", form.videoUrl],
+      ["Original recipe link", form.sourceUrl],
+    ] as const;
+    const badLink = links.find(([, value]) => value.trim() && !httpUrl(value));
+    if (badLink) {
+      toast.error(`${badLink[0]} must be a web address starting with http:// or https://`);
+      return;
+    }
+    const chef = form.chef.trim();
     const ingredients = form.ingredients.map((s) => s.trim()).filter(Boolean);
     const instructions = form.instructions.map((s) => s.trim()).filter(Boolean);
     const prep = minutesToISO(form.prepTime);
@@ -261,7 +293,10 @@ export function RecipeForm({
       description: form.description.trim(),
       image,
       imageAssetId,
-      // Author is derived on the server from the creator's user id — not sent.
+      // The chef. Who saved the recipe (addedBy) is derived on the server.
+      author: { name: chef, url: chef ? form.chefUrl.trim() : "" },
+      video: form.videoUrl.trim() || null,
+      isBasedOn: form.sourceUrl.trim() || null,
       prepTime: prep,
       cookTime: cook,
       totalTime: total,
@@ -425,6 +460,59 @@ export function RecipeForm({
               placeholder="weeknight, vegan"
             />
           </Field>
+        </div>
+
+        <div
+          role="group"
+          aria-labelledby="recipe-form-about"
+          className="space-y-3 border-t border-border pt-5"
+        >
+          <div>
+            <h3 id="recipe-form-about" className="text-display text-lg">
+              About
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Where the recipe comes from. Shown on the recipe page; all optional.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Chef">
+              <Input
+                value={form.chef}
+                onChange={(e) => update("chef", e.target.value)}
+                placeholder="Who created it"
+                autoComplete="off"
+              />
+            </Field>
+            <Field label="Chef link">
+              <Input
+                type="url"
+                inputMode="url"
+                value={form.chefUrl}
+                onChange={(e) => update("chefUrl", e.target.value)}
+                placeholder="https://youtube.com/@…"
+                disabled={!form.chef.trim()}
+              />
+            </Field>
+            <Field label="Video link">
+              <Input
+                type="url"
+                inputMode="url"
+                value={form.videoUrl}
+                onChange={(e) => update("videoUrl", e.target.value)}
+                placeholder="https://youtube.com/watch?v=…"
+              />
+            </Field>
+            <Field label="Original recipe link">
+              <Input
+                type="url"
+                inputMode="url"
+                value={form.sourceUrl}
+                onChange={(e) => update("sourceUrl", e.target.value)}
+                placeholder="https://…"
+              />
+            </Field>
+          </div>
         </div>
       </div>
 

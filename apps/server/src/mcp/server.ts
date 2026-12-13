@@ -89,7 +89,7 @@ function tool<Args>(handler: (args: Args) => Promise<ToolResult>) {
 // createRecipe (and recipeInputSchema behind it) understands. A caller-supplied
 // schemaJson is used as the base; the structured fields are merged on top.
 function buildRecipeBody(args: Record<string, unknown>): Record<string, unknown> {
-  const { schemaJson, author, householdId: _householdId, ...fields } = args;
+  const { schemaJson, author, authorUrl, sourceUrl, householdId: _householdId, ...fields } = args;
   const base = schemaJson && typeof schemaJson === "object" ? (schemaJson as object) : {};
   const defined = Object.fromEntries(
     Object.entries(fields).filter(([, value]) => value !== undefined),
@@ -100,8 +100,15 @@ function buildRecipeBody(args: Record<string, unknown>): Record<string, unknown>
     ...base,
     ...defined,
     ...(typeof author === "string" && author.length > 0
-      ? { author: { "@type": "Person", name: author } }
+      ? {
+          author: {
+            "@type": "Person",
+            name: author,
+            ...(typeof authorUrl === "string" ? { url: authorUrl } : {}),
+          },
+        }
       : {}),
+    ...(typeof sourceUrl === "string" ? { isBasedOn: sourceUrl } : {}),
   };
 }
 
@@ -208,7 +215,22 @@ export function buildMcpServer(ctx: McpAuthContext): McpServer {
         recipeCategory: z.string().optional().describe('Course, e.g. "Main course".'),
         keywords: z.string().optional().describe("Comma-separated tags."),
         image: z.string().url().optional().describe("URL of a photo of the finished dish."),
-        author: z.string().optional().describe("Original recipe author or source name."),
+        author: z.string().optional().describe("The chef or creator the recipe comes from."),
+        authorUrl: z
+          .string()
+          .url()
+          .optional()
+          .describe("Link to the chef, e.g. their YouTube channel or website."),
+        video: z
+          .string()
+          .url()
+          .optional()
+          .describe("Public URL of a video of the recipe being made, e.g. on YouTube."),
+        sourceUrl: z
+          .string()
+          .url()
+          .optional()
+          .describe("URL of the original recipe page this was taken from."),
         schemaJson: z
           .record(z.string(), z.any())
           .optional()

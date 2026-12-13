@@ -2,7 +2,13 @@
  * API request/response payload types shared by the server routes and the web
  * app's React Query hooks.
  */
-import type { Household, HouseholdSummary, PendingInvitation, Recipe } from "./models.js";
+import type {
+  Household,
+  HouseholdSummary,
+  PendingInvitation,
+  Recipe,
+  RecipeVideo,
+} from "./models.js";
 
 export type AuthUser = {
   id: string;
@@ -42,10 +48,26 @@ export type CreatedAccessToken = AccessToken & { token: string };
 
 /** Request body for creating/patching a recipe (a partial Schema.org Recipe). */
 export type RecipeInput = Partial<
-  Omit<Recipe, "@context" | "@type" | "identifier" | "imageAsset">
+  Omit<
+    Recipe,
+    | "@context"
+    | "@type"
+    | "identifier"
+    | "imageAsset"
+    | "addedBy"
+    | "author"
+    | "video"
+    | "isBasedOn"
+  >
 > & {
   /** Attach an uploaded image (an ImageAsset identifier) as the cover; null removes it. */
   imageAssetId?: string | null;
+  /** The chef. An empty name removes it; an empty url removes the link. */
+  author?: { "@type"?: "Person" | "Organization"; name: string; url?: string };
+  /** Public video URL (or a Schema.org VideoObject); "" or null removes it. */
+  video?: string | RecipeVideo | null;
+  /** Original recipe URL; "" or null removes it. */
+  isBasedOn?: string | null;
 };
 
 /** Response of POST /recipes/upload. */

@@ -310,3 +310,95 @@ describe("RecipeForm clipboard import", () => {
     );
   });
 });
+
+describe("RecipeForm About fields", () => {
+  it("prefills the chef, video and source and saves edits", async () => {
+    const user = userEvent.setup();
+    const seen = capturePatch();
+    renderForm(
+      makeRecipeFixture({
+        author: { "@type": "Person", name: "Test Chef", url: "https://youtube.com/@chef" },
+        video: { "@type": "VideoObject", url: "https://youtube.com/watch?v=1" },
+        isBasedOn: "https://example.com/original",
+      }),
+    );
+
+    expect(screen.getByLabelText("Chef")).toHaveValue("Test Chef");
+    expect(screen.getByLabelText("Chef link")).toHaveValue("https://youtube.com/@chef");
+    expect(screen.getByLabelText("Video link")).toHaveValue("https://youtube.com/watch?v=1");
+    expect(screen.getByLabelText("Original recipe link")).toHaveValue(
+      "https://example.com/original",
+    );
+
+    await user.clear(screen.getByLabelText("Video link"));
+    await user.type(screen.getByLabelText("Video link"), "https://vimeo.com/2");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(seen.body).toBeDefined());
+    expect(seen.body).toMatchObject({
+      author: { name: "Test Chef", url: "https://youtube.com/@chef" },
+      video: "https://vimeo.com/2",
+      isBasedOn: "https://example.com/original",
+    });
+  });
+
+  it("sends removals for cleared fields, and drops the chef link with the chef", async () => {
+    const user = userEvent.setup();
+    const seen = capturePatch();
+    renderForm(
+      makeRecipeFixture({
+        author: { "@type": "Person", name: "Test Chef", url: "https://youtube.com/@chef" },
+        video: { "@type": "VideoObject", url: "https://youtube.com/watch?v=1" },
+      }),
+    );
+
+    await user.clear(screen.getByLabelText("Chef"));
+    expect(screen.getByLabelText("Chef link")).toBeDisabled();
+    await user.clear(screen.getByLabelText("Video link"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(seen.body).toBeDefined());
+    expect(seen.body).toMatchObject({
+      author: { name: "", url: "" },
+      video: null,
+      isBasedOn: null,
+    });
+  });
+
+  it("refuses a link that isn't a web address", async () => {
+    const user = userEvent.setup();
+    const seen = captureCreate();
+    renderForm();
+    await user.type(screen.getByLabelText("Name"), "Soup");
+    await user.type(screen.getByLabelText("Video link"), "javascript:alert(1)");
+    await user.click(screen.getByRole("button", { name: "Add recipe" }));
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "Video link must be a web address starting with http:// or https://",
+    );
+    expect(seen.body).toBeUndefined();
+  });
+
+  it("fills them from pasted JSON-LD", async () => {
+    const user = userEvent.setup();
+    stubClipboard(
+      JSON.stringify({
+        "@type": "Recipe",
+        name: "Biryani",
+        author: { "@type": "Person", name: "Test Chef", url: "https://youtube.com/@chef" },
+        video: { "@type": "VideoObject", url: "https://youtube.com/watch?v=1" },
+        url: "https://example.com/biryani",
+      }),
+    );
+    renderForm();
+
+    await user.click(screen.getByRole("button", { name: /Paste JSON-LD/ }));
+
+    await waitFor(() => expect(screen.getByLabelText("Chef")).toHaveValue("Test Chef"));
+    expect(screen.getByLabelText("Chef link")).toHaveValue("https://youtube.com/@chef");
+    expect(screen.getByLabelText("Video link")).toHaveValue("https://youtube.com/watch?v=1");
+    expect(screen.getByLabelText("Original recipe link")).toHaveValue(
+      "https://example.com/biryani",
+    );
+  });
+});

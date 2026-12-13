@@ -4,6 +4,7 @@ import { WriteGuard } from "@/components/write-guard";
 import { useIsReadOnly } from "@/hooks/read-only";
 import { Button } from "@/components/ui/button";
 import { RecipeMethod } from "@/components/recipes/recipe-method";
+import { RecipeAbout } from "@/components/recipes/recipe-about";
 import { formatDuration, type Recipe } from "common";
 import { useMe, useRecipes, recipesQueryOptions } from "@/hooks";
 import { useDeleteRecipe, useAddFromRecipe } from "@/hooks/mutations";
@@ -131,9 +132,9 @@ function RecipePage() {
   return (
     <AppShell
       title={r.name}
-      subtitle={`${r.recipeCuisine} · ${r.recipeCategory} · by ${
-        r.author.identifier && r.author.identifier === currentUserId ? "you" : r.author.name
-      }`}
+      subtitle={[r.recipeCuisine, r.recipeCategory, r.author && `by ${r.author.name}`]
+        .filter(Boolean)
+        .join(" · ")}
       actions={
         <>
           <Button
@@ -222,6 +223,8 @@ function RecipePage() {
               />
             )}
           </div>
+
+          <RecipeAbout recipe={r} currentUserId={currentUserId} />
         </div>
 
         {/* Ordered ahead of Method here so it appears above it on mobile; the

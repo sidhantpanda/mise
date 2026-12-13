@@ -3,11 +3,18 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import multer from "multer";
-import { findRecipeJsonLds, recipeInputSchema } from "common";
+import { findRecipeJsonLds, isRecord, recipeInputSchema } from "common";
 import { prisma } from "../prisma.js";
 import { AppError } from "../lib/AppError.js";
 import { toRecipeDTO } from "../lib/mappers.js";
-import { createRecipe, recipeBody, toColumns, recipeInclude } from "../lib/recipes.js";
+import {
+  applyLinkFields,
+  createRecipe,
+  recipeBody,
+  recipeInclude,
+  toColumns,
+  touchesLinkFields,
+} from "../lib/recipes.js";
 import {
   indexRecipe,
   isSearchEnabled,
@@ -145,18 +152,18 @@ recipesRouter.get("/export", async (req, res) => {
   const files: Record<string, Uint8Array> = {};
   const usedNames = new Set<string>();
   for (const recipe of recipes) {
+    // Household-internal fields stay behind: the recipe id, who saved it, and the
+    // uploaded photo. Uploaded photos are private to this household (their URLs
+    // need a session or token), so a portable export keeps only public image URLs
+    // the recipe was given. The chef (`author`), video and source go with it.
     const {
       identifier: _identifier,
       imageAsset: _imageAsset,
-      author,
+      addedBy: _addedBy,
       ...dto
     } = toRecipeDTO(recipe);
-    const { identifier: _authorIdentifier, ...authorRest } = author;
-    // Uploaded photos are private to this household (their URLs need a session or
-    // token), so a portable export drops them and keeps only public image URLs the
-    // recipe was given.
     const image = recipe.image.filter((url) => !isUploadedAssetUrl(url));
-    const exportDto = { ...dto, image, author: authorRest };
+    const exportDto = { ...dto, image };
     const base = recipeFileBase(exportDto.name);
     let filename = `${base}.json`;
     for (let n = 2; usedNames.has(filename); n++) filename = `${base}-${n}.json`;
@@ -243,15 +250,22 @@ recipesRouter.patch("/:id", requireWriteAuth, async (req, res) => {
   const input = recipeInputSchema.parse(recipeBody(req.body));
   const existing = await prisma.recipe.findFirst({
     where: { id, householdId: req.user!.householdId },
-    select: { id: true, imageAssetId: true },
+    select: { id: true, imageAssetId: true, schemaJson: true },
   });
   if (!existing) throw new AppError(404, "Recipe not found");
+  const data = toColumns(input);
+  // A partial patch (no schemaJson) that changes a link must still update the
+  // stored JSON-LD, which older recipes' links are read from.
+  if (input.schemaJson === undefined && touchesLinkFields(input) && isRecord(existing.schemaJson)) {
+    const stored = { ...existing.schemaJson };
+    data.schemaJson = applyLinkFields(stored, existing.schemaJson, input) as Prisma.InputJsonValue;
+  }
   if (input.imageAssetId) {
     await assertImageAssetInHousehold(input.imageAssetId, req.user!.householdId);
   }
   const recipe = await prisma.recipe.update({
     where: { id },
-    data: toColumns(input),
+    data,
     include: recipeInclude,
   });
   // A replaced or removed cover is deleted once nothing else uses it.

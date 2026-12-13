@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import {
   isRecord,
+  schemaUrlOf,
   normalizeRecipeInstructions,
   recipeInputSchema,
   type ParsedRecipeInput,
@@ -45,16 +46,16 @@ function schemaJsonFor(input: RecipeInput) {
   const {
     imageAsset: _imageAsset,
     imageAssetId: _imageAssetId,
+    addedBy: _addedBy,
     ...base
   } = isRecord(input.schemaJson) ? input.schemaJson : {};
-  return definedEntries({
+  const json = definedEntries({
     ...base,
     "@context": base["@context"] ?? "https://schema.org",
     "@type": base["@type"] ?? "Recipe",
     name: input.name,
     description: input.description,
     image: input.image,
-    author: input.author,
     prepTime: input.prepTime,
     cookTime: input.cookTime,
     performTime: input.performTime,
@@ -77,6 +78,55 @@ function schemaJsonFor(input: RecipeInput) {
     nutrition: input.nutrition ?? undefined,
     aggregateRating: input.aggregateRating ?? undefined,
   });
+
+  return applyLinkFields(json, base, input);
+}
+
+/**
+ * Brings a stored JSON-LD document's chef, video and source in step with the
+ * input, mutating and returning `json`. The DTO falls back to the stored JSON-LD
+ * for recipes saved before these had columns, so every write that changes one —
+ * with or without a full schemaJson — must update it here too, or a removed link
+ * would reappear.
+ */
+export function applyLinkFields(
+  json: Record<string, unknown>,
+  base: Record<string, unknown>,
+  input: RecipeInput,
+) {
+  if (input.author !== undefined) {
+    if (input.author.name) {
+      json.author = definedEntries({
+        "@type": "Person",
+        name: input.author.name,
+        url: input.author.url || undefined,
+      });
+    } else delete json.author;
+  }
+  if (input.video !== undefined) {
+    if (input.video === null) delete json.video;
+    // Keep an imported VideoObject (name, duration, …) while it still points at
+    // the same video; a new URL replaces it.
+    else if (schemaUrlOf(base.video) !== input.video) json.video = input.video;
+  }
+  if (input.isBasedOn !== undefined) {
+    delete json.url;
+    if (input.isBasedOn === null) delete json.isBasedOn;
+    else json.isBasedOn = input.isBasedOn;
+  }
+  return json;
+}
+
+/** Whether the input changes the chef, video or source. */
+export function touchesLinkFields(input: RecipeInput) {
+  return input.author !== undefined || input.video !== undefined || input.isBasedOn !== undefined;
+}
+
+// Where the original recipe lives: an explicit isBasedOn wins over a page `url`
+// (what imported JSON-LD from a recipe site carries). undefined = unchanged.
+function sourceUrlFor(input: RecipeInput): string | undefined {
+  const link = input.isBasedOn !== undefined ? input.isBasedOn : input.url;
+  return link === undefined ? undefined : (link ?? "");
 }
 
 export function toColumns(input: RecipeInput): Prisma.RecipeUncheckedUpdateInput {
@@ -85,7 +135,13 @@ export function toColumns(input: RecipeInput): Prisma.RecipeUncheckedUpdateInput
   if (input.description !== undefined) data.description = input.description;
   if (input.image !== undefined) data.image = input.image;
   if (input.imageAssetId !== undefined) data.imageAssetId = input.imageAssetId;
-  if (input.author?.name !== undefined) data.authorName = input.author.name;
+  if (input.author !== undefined) {
+    data.authorName = input.author.name;
+    data.authorUrl = input.author.name ? input.author.url : "";
+  }
+  if (input.video !== undefined) data.videoUrl = input.video ?? "";
+  const sourceUrl = sourceUrlFor(input);
+  if (sourceUrl !== undefined) data.sourceUrl = sourceUrl;
   if (input.prepTime !== undefined) data.prepTime = input.prepTime;
   if (input.cookTime !== undefined) data.cookTime = input.cookTime;
   if (input.performTime !== undefined) data.performTime = input.performTime;

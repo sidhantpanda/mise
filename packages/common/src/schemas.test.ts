@@ -29,9 +29,7 @@ describe("signupSchema", () => {
 
 describe("loginSchema", () => {
   it("accepts any non-empty password (no minimum length)", () => {
-    expect(
-      loginSchema.parse({ email: "ada@example.com", password: "x" }).password,
-    ).toBe("x");
+    expect(loginSchema.parse({ email: "ada@example.com", password: "x" }).password).toBe("x");
   });
 
   it("rejects an empty password", () => {
@@ -85,9 +83,7 @@ describe("accessTokenCreateSchema", () => {
   });
 
   it("rejects an unknown scope", () => {
-    expect(() =>
-      accessTokenCreateSchema.parse({ name: "My token", scopes: ["admin"] }),
-    ).toThrow();
+    expect(() => accessTokenCreateSchema.parse({ name: "My token", scopes: ["admin"] })).toThrow();
   });
 });
 
@@ -102,7 +98,38 @@ describe("recipeInputSchema", () => {
       author: { name: "Ada" },
     });
     expect(parsed.name).toBe("Soup");
-    expect(parsed.author).toEqual({ name: "Ada" });
+    expect(parsed.author).toEqual({ name: "Ada", url: "" });
+  });
+
+  it("reads chef, video and source from JSON-LD shapes", () => {
+    const parsed = recipeInputSchema.parse({
+      name: "Biryani",
+      author: [{ "@type": "Person", name: "Bobby", url: "https://youtube.com/@bobby" }],
+      video: { "@type": "VideoObject", url: "https://youtube.com/watch?v=1" },
+      isBasedOn: { "@type": "CreativeWork", url: "https://example.com/original" },
+      url: "https://example.com/page",
+    });
+    expect(parsed.author).toEqual({ name: "Bobby", url: "https://youtube.com/@bobby" });
+    expect(parsed.video).toBe("https://youtube.com/watch?v=1");
+    expect(parsed.isBasedOn).toBe("https://example.com/original");
+    expect(parsed.url).toBe("https://example.com/page");
+  });
+
+  it("treats empty or null links as a removal and unsafe ones as absent", () => {
+    const parsed = recipeInputSchema.parse({
+      author: { name: "", url: "" },
+      video: "",
+      isBasedOn: null,
+      url: "javascript:alert(1)",
+    });
+    expect(parsed.author).toEqual({ name: "", url: "" });
+    expect(parsed.video).toBeNull();
+    expect(parsed.isBasedOn).toBeNull();
+    expect(parsed.url).toBeUndefined();
+    expect(recipeInputSchema.parse({ author: { name: "A", url: "data:x" } }).author).toEqual({
+      name: "A",
+      url: "",
+    });
   });
 
   it("tolerates unknown extra keys", () => {

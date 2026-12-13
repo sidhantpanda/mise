@@ -23,6 +23,14 @@ deletes the old one.
 Uploaded photos have the same access as the recipe itself: they're visible only to
 members of your kitchen, or to an access token or MCP connection for it.
 
+### About
+
+Each recipe can record where it comes from: the **chef** (with an optional link to
+their channel or site), a public **video link**, and a link to the **original
+recipe**. They appear in the recipe's About section, alongside who in your kitchen
+added it. Imported JSON-LD fills them in automatically from Schema.org `author`,
+`video`, and `isBasedOn` (or the page's `url`), and exports include them.
+
 To bring structured recipes from another system, upload or paste Schema.org Recipe
 JSON-LD. Mise also supports an optional public library catalog configured through
 `PUBLIC_LIBRARY_URL`.

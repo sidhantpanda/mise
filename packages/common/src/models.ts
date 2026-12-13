@@ -30,7 +30,14 @@ export interface Recipe {
   image: string[];
   /** The uploaded cover photo, when there is one. */
   imageAsset?: ImageAsset;
-  author: { "@type": "Person" | "Organization"; name: string; identifier?: string };
+  /** The chef or creator the recipe comes from (Schema.org author), when known. */
+  author?: { "@type": "Person" | "Organization"; name: string; url?: string };
+  /** The household member who saved it to Mise. Mise-specific, not Schema.org. */
+  addedBy?: { identifier: string; name: string };
+  /** A video of the recipe being made. */
+  video?: RecipeVideo;
+  /** Link to the original recipe this one is based on. */
+  isBasedOn?: string;
   datePublished: string; // ISO 8601
   prepTime: ISODuration;
   cookTime: ISODuration;
@@ -56,6 +63,16 @@ export interface Recipe {
     fatContent?: string;
   };
   aggregateRating?: { "@type": "AggregateRating"; ratingValue: number; ratingCount: number };
+}
+
+/** Schema.org VideoObject subset. `url` is always an http(s) link. */
+export interface RecipeVideo {
+  "@type": "VideoObject";
+  url: string;
+  name?: string;
+  duration?: ISODuration;
+  embedUrl?: string;
+  thumbnailUrl?: string;
 }
 
 /** Parsed ingredient line — derived from recipeIngredient strings for shopping lists/pantry. */
